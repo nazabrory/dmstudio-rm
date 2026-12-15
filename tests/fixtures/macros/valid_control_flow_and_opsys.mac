@@ -1,0 +1,30 @@
+Synthetic changelog:
+2026-01-01 - Created synthetic control-flow and opsys fixture for t_mod1.
+
+!START loop_mod, Synthetic table-driven loop with PICREC and OPSYS
+!LOCDBOFF
+!LET $ITBL#=t_mod1
+!FILE $EXIST#=$ITBL#,$NUMRECS#=RECS
+!IF $EXIST#=0, GOTO FINISH
+
+!LET $LOOP#=1
+!LET $MAX_N#=3
+!TOP
+!FIELD $EXIST#=$ITBL#,$RECS#=$LOOP#,$CUR_ZN#=ZONE
+!ECHO Processing record $LOOP# zone $CUR_ZN#
+
+!PICREC &IN($ITBL#),&OUT(t_zone_sub),@APPEND=0.0
+AU >= 0.5 AND ZONE == 1
+END
+
+!LET $LOOP#={INT($LOOP#+1)}
+!IF $LOOP#<=$MAX_N#, GOTO TOP
+
+!OPSYS
+DEL t_zone_*.dm
+EXIT
+
+!FINISH
+!END
+
+Trailing epilogue documentation outside !START ... !END.

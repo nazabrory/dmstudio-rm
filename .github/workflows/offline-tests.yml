@@ -35,6 +35,7 @@ jobs:
           python -m unittest -v
           tests/test_macro_capabilities.py
           tests/test_macro_builder.py
+          tests/test_macro_parser.py
           tests/test_mcp_server.py
           tests/test_output_capture.py
           tests/test_sequential_keys.py
@@ -68,6 +69,7 @@ jobs:
           python -m unittest -v
           tests/test_macro_capabilities.py
           tests/test_macro_builder.py
+          tests/test_macro_parser.py
           tests/test_mcp_server.py
           tests/test_output_capture.py
           tests/test_scratch.py

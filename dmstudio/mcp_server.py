@@ -24,6 +24,7 @@ Usage (standalone):
 import json
 import sys
 import os
+from typing import List, Optional
 
 # Add project root to path so dmstudio package is importable when run directly
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -38,6 +39,7 @@ except ImportError:
     )
 
 from dmstudio import command_registry
+from dmstudio.macro import assess_workflow_mode as _assess_workflow_mode
 from dmstudio.notebook_builder import NotebookBuilder
 from dmstudio.notebook_runner import run_and_diagnose_notebook as _run_nb
 from dmstudio.output_capture import CommandLogCapture
@@ -241,6 +243,43 @@ def read_recent_command_log(lines: int = 50) -> str:
         }, indent=2)
     except Exception as e:
         return json.dumps({'error': str(e), 'log_path': log_path}, indent=2)
+
+
+# ---------------------------------------------------------------------------
+# Tool: assess_workflow_mode
+# ---------------------------------------------------------------------------
+
+@mcp.tool()
+def assess_workflow_mode(
+    task_description: str,
+    commands: Optional[List[str]] = None,
+    preferred_format: str = '',
+    repeated_blocks: int = 0,
+    require_zero_python: bool = False,
+) -> str:
+    '''
+    Assess whether a Studio RM workflow fits Pure .mac, offline Hybrid (.mac + Python),
+    Pure Python/COM (.ipynb), or a Manual Studio RM GUI step.
+
+    Args:
+        task_description: Plain-language description of the workflow requirements.
+        commands: Optional list of Datamine command names involved (e.g. ["mgsort", "intext"]).
+        preferred_format: Optional user preference ("mac", "ipynb", "hybrid").
+        repeated_blocks: Optional count of repeated process blocks (>= 5 triggers soft warning).
+        require_zero_python: Set True if zero Python runtime dependency is mandatory.
+
+    Returns:
+        JSON object with 'recommended_mode', 'alternatives', 'reasons',
+        'soft_triggers', 'suggested_tools', and 'guidance'.
+    '''
+    result = _assess_workflow_mode(
+        task_description=task_description,
+        commands=commands,
+        preferred_format=preferred_format or None,
+        repeated_blocks=repeated_blocks,
+        require_zero_python=require_zero_python,
+    )
+    return json.dumps(result, indent=2)
 
 
 # ---------------------------------------------------------------------------

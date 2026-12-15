@@ -14,7 +14,6 @@ To do:
 '''
 import re
 
-import dmstudio.initialize
 from dmstudio import validator
 
 # constant to avoid redundant COM connections which slows down processing
@@ -48,6 +47,7 @@ class init(object):
         self.version = version
         self.strict = strict
         if self.oScript is None:
+            import dmstudio.initialize
             self.oScript = dmstudio.initialize.studio(self.version)
 
     def run_command(self, command, strict=None):

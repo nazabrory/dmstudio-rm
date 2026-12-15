@@ -19,7 +19,10 @@ Submodules:
     validator       - Pre-flight CLI command parser linter and safe validator.
     scratch         - Managed in-memory scratch file context manager.
     command_registry- Command discovery without COM or threading dependencies.
+    macro           - Zero-COM offline classic .mac capability routing, authoring, linting, parsing, and conversion.
 '''
+
+import importlib as _importlib
 
 # Proactively import pandas at the package root to avoid Python 3.14 / Cython circular import conflicts in debuggers
 try:
@@ -27,15 +30,7 @@ try:
 except ImportError:
     pass
 
-from dmstudio import dmcommands
-from dmstudio import dmfiles
-from dmstudio import initialize
-from dmstudio import special
-from dmstudio import superprocess
-from dmstudio import agent
 from dmstudio import notebook_builder
-from dmstudio import sandbox
-from dmstudio import dm_io
 from dmstudio import dialog
 from dmstudio import bootstrap
 from dmstudio import validator
@@ -43,16 +38,15 @@ from dmstudio import scratch
 from dmstudio import command_registry
 from dmstudio import output_capture
 from dmstudio import notebook_runner
+from dmstudio import macro
 
-# Shortcuts
+# Shortcuts (offline / zero-COM)
 from dmstudio.version import __version__
-from dmstudio.superprocess import batch_append, transform_model, transform_block_model, coordinate_transform
 from dmstudio.bootstrap import download_tutorials, install_agent_skills
 from dmstudio.validator import lint_command, validate_command
 from dmstudio.scratch import scratch_context, ScratchManager
 from dmstudio.dialog import dialog_dismiss_context
 from dmstudio.notebook_builder import NotebookBuilder
-from dmstudio.sandbox import copy_database_files, initialize_sandbox
 from dmstudio.command_registry import list_commands, get_command_schema, search_commands
 from dmstudio.output_capture import (
     CommandLogCapture,
@@ -61,16 +55,54 @@ from dmstudio.output_capture import (
     command_capture,
 )
 from dmstudio.notebook_runner import run_and_diagnose_notebook
-from dmstudio.dm_io import (
-    read_datamine,
-    to_datamine,
-    read_datamine_header,
-    read_datamine_summary,
-    read_dm_header,
-    read_dm_summary,
-    resolve_table_path,
-    patch_dataframe,
-)
+from dmstudio.macro import assess_workflow_mode
+
+_LAZY_SUBMODULES = {
+    'agent',
+    'dm_io',
+    'dmcommands',
+    'dmfiles',
+    'initialize',
+    'sandbox',
+    'special',
+    'superprocess',
+}
+
+_LAZY_ATTRS = {
+    'batch_append': ('dmstudio.superprocess', 'batch_append'),
+    'transform_model': ('dmstudio.superprocess', 'transform_model'),
+    'transform_block_model': ('dmstudio.superprocess', 'transform_block_model'),
+    'coordinate_transform': ('dmstudio.superprocess', 'coordinate_transform'),
+    'copy_database_files': ('dmstudio.sandbox', 'copy_database_files'),
+    'initialize_sandbox': ('dmstudio.sandbox', 'initialize_sandbox'),
+    'read_datamine': ('dmstudio.dm_io', 'read_datamine'),
+    'to_datamine': ('dmstudio.dm_io', 'to_datamine'),
+    'read_datamine_header': ('dmstudio.dm_io', 'read_datamine_header'),
+    'read_datamine_summary': ('dmstudio.dm_io', 'read_datamine_summary'),
+    'read_dm_header': ('dmstudio.dm_io', 'read_dm_header'),
+    'read_dm_summary': ('dmstudio.dm_io', 'read_dm_summary'),
+    'resolve_table_path': ('dmstudio.dm_io', 'resolve_table_path'),
+    'patch_dataframe': ('dmstudio.dm_io', 'patch_dataframe'),
+}
+
+
+def __getattr__(name):
+    if name in _LAZY_SUBMODULES:
+        mod = _importlib.import_module(f'dmstudio.{name}')
+        globals()[name] = mod
+        return mod
+    if name in _LAZY_ATTRS:
+        mod_path, attr_name = _LAZY_ATTRS[name]
+        mod = _importlib.import_module(mod_path)
+        val = getattr(mod, attr_name)
+        globals()[name] = val
+        return val
+    raise AttributeError(f"module 'dmstudio' has no attribute {name!r}")
+
+
+def __dir__():
+    return sorted(set(globals()) | set(__all__))
+
 
 __all__ = [
     '__version__',
@@ -83,6 +115,7 @@ __all__ = [
     'dmcommands',
     'dmfiles',
     'initialize',
+    'macro',
     'notebook_builder',
     'notebook_runner',
     'output_capture',
@@ -91,6 +124,8 @@ __all__ = [
     'special',
     'superprocess',
     'validator',
+    # Offline macro capabilities & routing
+    'assess_workflow_mode',
     # Command output capture & diagnostics
     'CommandLogCapture',
     'ExecutionResult',

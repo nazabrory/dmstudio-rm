@@ -40,7 +40,10 @@ except ImportError:
 
 from dmstudio import command_registry
 from dmstudio.macro import (
+    MacroBuilder,
     assess_workflow_mode as _assess_workflow_mode,
+    lint_macro as _lint_macro,
+    lint_macro_file as _lint_macro_file,
     parse_macro as _parse_macro,
     parse_macro_file as _parse_macro_file,
 )
@@ -290,6 +293,112 @@ def assess_workflow_mode(
 # Tool: parse_macro
 # ---------------------------------------------------------------------------
 
+def _resolve_macro_input(file_path: str, macro_text: str):
+    '''Validate mutually exclusive file_path / macro_text inputs for MCP macro tools.'''
+    has_file = bool(isinstance(file_path, str) and file_path.strip())
+    has_text = bool(isinstance(macro_text, str) and macro_text.strip())
+    if has_file and has_text:
+        return None, json.dumps({'error': 'Provide either file_path or macro_text, not both.'}, indent=2)
+    if not has_file and not has_text:
+        return None, json.dumps({'error': 'Provide exactly one of file_path or macro_text.'}, indent=2)
+    if has_file and not os.path.isfile(file_path):
+        return None, json.dumps({'error': f'Macro file not found: {file_path}', 'file_path': file_path}, indent=2)
+    return ('file' if has_file else 'text'), None
+
+
+def _apply_macro_steps(mb: MacroBuilder, steps: list) -> None:
+    '''Translate declarative MCP step dicts onto a MacroBuilder instance.'''
+    for step in steps:
+        if not isinstance(step, dict):
+            raise ValueError(f'Each step must be a dict, got {type(step).__name__}.')
+        step_type = str(step.get('type', '')).strip().lower()
+        cmd_name = step.get('command_name') or step.get('command') or step.get('name')
+
+        if not step_type and cmd_name:
+            step_type = 'command'
+
+        if step_type == 'comment':
+            text = step.get('text', step.get('content', ''))
+            mb.comment(str(text), style=step.get('style'))
+        elif step_type == 'blank':
+            mb.blank()
+        elif step_type == 'let':
+            mb.let(step['name'], step['value'], quote=step.get('quote'))
+        elif step_type == 'echo':
+            mb.echo(step.get('message', step.get('text', step.get('content', ''))))
+        elif step_type == 'label':
+            mb.label(step['name'], comment=step.get('comment', ''))
+        elif step_type == 'goto':
+            mb.goto(step.get('label', step.get('target', '')))
+        elif step_type == 'if_goto':
+            mb.if_goto(step['condition'], step.get('label', step.get('target', '')))
+        elif step_type == 'gosub':
+            mb.gosub(step.get('label', step.get('target', '')))
+        elif step_type == 'return':
+            mb.return_()
+        elif step_type == 'onerr_goto':
+            mb.onerr_goto(step.get('label', step.get('target', '')))
+        elif step_type == 'file_check':
+            mb.file_check(step['exists_var'], step['filename'], recs_var=step.get('recs_var'))
+        elif step_type == 'field_read':
+            kw = {}
+            if 'exists_var' in step:
+                kw['exists_var'] = step['exists_var']
+            if 'recs_var' in step:
+                kw['recs_var'] = step['recs_var']
+            mb.field_read(step['filename'], step['record'], step['fields'], **kw)
+        elif step_type == 'if':
+            then_steps = step.get('then_steps', step.get('steps', []))
+            with mb.if_(step['condition']):
+                _apply_macro_steps(mb, then_steps)
+            for branch in step.get('elseif_branches', []):
+                with mb.elseif_(branch['condition']):
+                    _apply_macro_steps(mb, branch.get('steps', []))
+            else_steps = step.get('else_steps')
+            if else_steps:
+                with mb.else_():
+                    _apply_macro_steps(mb, else_steps)
+        elif step_type in ('extra', 'inpfil', 'protom', 'output', 'picrec', 'opsys'):
+            args = dict(step.get('args') or {})
+            for k, v in step.items():
+                if k not in ('type', 'args'):
+                    args.setdefault(k, v)
+            try:
+                getattr(mb, step_type)(**args)
+            except (ValueError, TypeError):
+                mb.process(
+                    step_type,
+                    stdin_lines=args.pop('stdin_lines', None),
+                    **{k: v for k, v in args.items() if k.endswith(('_i', '_o', '_f', '_p'))},
+                )
+        elif step_type in ('command', 'process'):
+            if not cmd_name:
+                raise ValueError("Command/process step requires 'command_name' or 'name'.")
+            args = dict(step.get('args') or {})
+            positional = step.get('positional') or []
+            stdin_lines = step.get('stdin_lines')
+            if step_type == 'command' and stdin_lines is None and not positional:
+                try:
+                    getattr(mb.cmd, str(cmd_name))(**args)
+                    continue
+                except (AttributeError, ValueError, TypeError):
+                    pass
+            mb.process(
+                str(cmd_name),
+                *positional,
+                params=step.get('params'),
+                stdin_lines=stdin_lines,
+                arguments=step.get('arguments'),
+                retrieval=step.get('retrieval'),
+                **args,
+            )
+        elif step_type == 'raw':
+            lines = step.get('lines', step.get('content', step.get('text', '')))
+            mb.raw(lines)
+        else:
+            raise ValueError(f'Unsupported macro step type: {step_type!r}')
+
+
 @mcp.tool()
 def parse_macro(file_path: str = '', macro_text: str = '') -> str:
     '''
@@ -306,29 +415,157 @@ def parse_macro(file_path: str = '', macro_text: str = '') -> str:
         JSON representation of MacroDocument (preamble, macros, epilogue,
         diagnostics), or a JSON object with an 'error' key on invalid input.
     '''
-    has_file = bool(isinstance(file_path, str) and file_path.strip())
-    has_text = bool(isinstance(macro_text, str) and macro_text.strip())
-
-    if has_file and has_text:
-        return json.dumps({
-            'error': 'Provide either file_path or macro_text, not both.',
-        }, indent=2)
-    if not has_file and not has_text:
-        return json.dumps({
-            'error': 'Provide exactly one of file_path or macro_text.',
-        }, indent=2)
+    mode, err_json = _resolve_macro_input(file_path, macro_text)
+    if err_json is not None:
+        return err_json
 
     try:
-        if has_file:
-            if not os.path.isfile(file_path):
-                return json.dumps({
-                    'error': f'Macro file not found: {file_path}',
-                    'file_path': file_path,
-                }, indent=2)
-            doc = _parse_macro_file(file_path)
-        else:
-            doc = _parse_macro(macro_text)
+        doc = _parse_macro_file(file_path) if mode == 'file' else _parse_macro(macro_text)
         return json.dumps(doc.to_dict(), indent=2)
+    except Exception as e:
+        return json.dumps({'error': str(e)}, indent=2)
+
+
+# ---------------------------------------------------------------------------
+# Tool: lint_macro
+# ---------------------------------------------------------------------------
+
+@mcp.tool()
+def lint_macro(file_path: str = '', macro_text: str = '') -> str:
+    '''
+    Lint a classic Datamine (.mac) file or inline macro text offline for syntax,
+    schema, and capability diagnostics across error, warning, and info levels.
+
+    Provide exactly one of `file_path` or `macro_text` (mutually exclusive).
+
+    Args:
+        file_path: Path to an existing .mac file on disk.
+        macro_text: Raw classic .mac source text.
+
+    Returns:
+        JSON LintReport with 'valid', 'error_count', 'warning_count',
+        'info_count', 'source_path', 'line_count', 'macro_names', and
+        'diagnostics', or an 'error' key on invalid input.
+    '''
+    mode, err_json = _resolve_macro_input(file_path, macro_text)
+    if err_json is not None:
+        return err_json
+
+    try:
+        report = _lint_macro_file(file_path) if mode == 'file' else _lint_macro(macro_text)
+        return json.dumps(report.to_dict(), indent=2)
+    except Exception as e:
+        return json.dumps({'error': str(e)}, indent=2)
+
+
+# ---------------------------------------------------------------------------
+# Tool: build_macro
+# ---------------------------------------------------------------------------
+
+@mcp.tool()
+def build_macro(
+    macro_name: str,
+    steps: list,
+    output_path: str = '',
+    locdboff: bool = True,
+    strict_lint: bool = True,
+) -> str:
+    '''
+    Build a classic Datamine (.mac) macro from structured steps, lint it offline,
+    and optionally write it to disk when lint-gated validation passes.
+
+    Args:
+        macro_name: Name of the !START <name> macro block (1-8 chars).
+        steps: List of declarative step dicts (comment, blank, let, echo,
+               command, process, extra, inpfil, protom, output, picrec, opsys,
+               label, goto, if_goto, gosub, return, onerr_goto, file_check,
+               field_read, if, raw).
+        output_path: Optional file path to save the .mac file. Empty string skips disk write.
+        locdboff: Emit !LOCDBOFF immediately after !START (default True).
+        strict_lint: When True (default), block writing to output_path if any
+                     error-severity lint diagnostic is present.
+
+    Returns:
+        JSON object with 'macro_text', 'saved', 'output_path', 'lint_report',
+        'line_count', and 'next_steps'.
+    '''
+    try:
+        if not isinstance(steps, list):
+            return json.dumps({'error': f'steps must be a list, got {type(steps).__name__}.'}, indent=2)
+
+        try:
+            mb = MacroBuilder(macro_name, locdboff=locdboff)
+            _apply_macro_steps(mb, steps)
+            macro_text = mb.render()
+        except ValueError:
+            # Fallback assembly when macro_name > 8 chars or raw step violates hard line/tab limits
+            # so build_macro still returns a structured lint_report and strict_lint write gate.
+            body_lines: List[str] = []
+            for st in steps:
+                if isinstance(st, dict) and str(st.get('type', '')).lower() == 'raw':
+                    raw_val = st.get('lines', st.get('content', st.get('text', '')))
+                    body_lines.extend(raw_val.splitlines() if isinstance(raw_val, str) else [str(x) for x in raw_val])
+                else:
+                    sub = MacroBuilder('TMP_LINT', locdboff=False)
+                    _apply_macro_steps(sub, [st])
+                    body_lines.extend(sub._lines)
+            header = f'!START {macro_name}'
+            rendered = [header]
+            if locdboff:
+                rendered.append('!LOCDBOFF')
+            rendered.extend(body_lines)
+            rendered.append('!END')
+            macro_text = '\n'.join(rendered) + '\n'
+
+        report = _lint_macro(macro_text)
+        requested_out = output_path.strip() if isinstance(output_path, str) else ''
+        abs_out = os.path.abspath(requested_out) if requested_out else ''
+        saved = False
+        next_steps: List[str] = []
+
+        if requested_out:
+            if strict_lint and not report.is_valid:
+                saved = False
+                next_steps.append(
+                    f'Write blocked by strict_lint=True due to {report.error_count} lint error(s).'
+                )
+                for diag in report.errors:
+                    next_steps.append(
+                        f'Fix line {diag.line} [{diag.code}]: {diag.hint or diag.message}'
+                    )
+            else:
+                parent = os.path.dirname(abs_out)
+                if parent:
+                    os.makedirs(parent, exist_ok=True)
+                with open(abs_out, 'w', encoding='utf-8', newline='\n') as fh:
+                    fh.write(macro_text)
+                saved = True
+                next_steps.append(f'Saved macro to {abs_out}.')
+                next_steps.append(
+                    f'Execute inside Studio RM via !XRUN {macro_name} with SYSFILE>{os.path.basename(abs_out)}.'
+                )
+        else:
+            if not report.is_valid:
+                for diag in report.errors:
+                    next_steps.append(
+                        f'Fix line {diag.line} [{diag.code}]: {diag.hint or diag.message}'
+                    )
+            else:
+                next_steps.append('Pass output_path to write the validated .mac file to disk.')
+
+        if report.warning_count > 0:
+            next_steps.append(f'Review {report.warning_count} lint warning(s) in lint_report.')
+        if report.info_count > 0:
+            next_steps.append(f'Note {report.info_count} Hybrid capability hint(s) in lint_report.')
+
+        return json.dumps({
+            'macro_text': macro_text,
+            'saved': saved,
+            'output_path': abs_out,
+            'lint_report': report.to_dict(),
+            'line_count': len(macro_text.splitlines()),
+            'next_steps': next_steps,
+        }, indent=2)
     except Exception as e:
         return json.dumps({'error': str(e)}, indent=2)
 

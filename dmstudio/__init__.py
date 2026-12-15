@@ -60,6 +60,10 @@ from dmstudio.macro import (
     MacroLibrary,
     MacroParser,
     assess_workflow_mode,
+    macro_file_to_notebook,
+    macro_file_to_python,
+    macro_to_notebook,
+    macro_to_python,
     parse_macro,
     parse_macro_file,
 )
@@ -131,11 +135,15 @@ __all__ = [
     'special',
     'superprocess',
     'validator',
-    # Offline macro capabilities, routing, authoring, and parsing
+    # Offline macro capabilities, routing, authoring, parsing, and conversion
     'MacroBuilder',
     'MacroLibrary',
     'MacroParser',
     'assess_workflow_mode',
+    'macro_to_python',
+    'macro_file_to_python',
+    'macro_to_notebook',
+    'macro_file_to_notebook',
     'parse_macro',
     'parse_macro_file',
     # Command output capture & diagnostics

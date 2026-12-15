@@ -488,13 +488,12 @@ class TestMacroFixturesAndIsolation(unittest.TestCase):
         import subprocess
         import sys
 
-        forbidden_names = (
+        forbidden_everywhere = (
             "notebook_builder",
             "NotebookBuilder",
             "nbformat",
             "win32com",
             "initialize",
-            "converter",
             "dmcommands",
             "dmfiles",
         )
@@ -502,17 +501,27 @@ class TestMacroFixturesAndIsolation(unittest.TestCase):
             full_path = os.path.join(_PROJECT_ROOT, rel_path)
             with open(full_path, "r", encoding="utf-8") as f:
                 tree = ast.parse(f.read(), filename=rel_path)
+            # Top-level imports must also be free of converter/codegen dependencies
+            for node in tree.body:
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        self.assertNotIn("converter", alias.name, f"{rel_path} top-level imports {alias.name}")
+                elif isinstance(node, ast.ImportFrom):
+                    mod = node.module or ""
+                    self.assertNotIn("converter", mod, f"{rel_path} top-level imports from {mod}")
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
                     for alias in node.names:
-                        for bad in forbidden_names:
+                        for bad in forbidden_everywhere:
                             self.assertNotIn(bad, alias.name, f"{rel_path} imports {alias.name}")
                 elif isinstance(node, ast.ImportFrom):
                     mod = node.module or ""
-                    for bad in forbidden_names:
+                    for bad in forbidden_everywhere:
                         self.assertNotIn(bad, mod, f"{rel_path} imports from {mod}")
                         for alias in node.names:
                             self.assertNotIn(bad, alias.name, f"{rel_path} imports {alias.name}")
+                    if rel_path.endswith("parser.py"):
+                        self.assertNotIn("converter", mod, f"{rel_path} imports from {mod}")
 
         env = os.environ.copy()
         env["PYTHONPATH"] = _PROJECT_ROOT

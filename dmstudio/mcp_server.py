@@ -41,6 +41,10 @@ except ImportError:
 from dmstudio import command_registry
 from dmstudio.macro import (
     assess_workflow_mode as _assess_workflow_mode,
+    macro_file_to_notebook as _macro_file_to_notebook,
+    macro_file_to_python as _macro_file_to_python,
+    macro_to_notebook as _macro_to_notebook,
+    macro_to_python as _macro_to_python,
     parse_macro as _parse_macro,
     parse_macro_file as _parse_macro_file,
 )
@@ -290,6 +294,27 @@ def assess_workflow_mode(
 # Tool: parse_macro
 # ---------------------------------------------------------------------------
 
+def _validate_macro_input(file_path: str, macro_text: str):
+    '''Validate mutually exclusive file_path / macro_text input. Returns (has_file, error_json_or_none).'''
+    has_file = bool(isinstance(file_path, str) and file_path.strip())
+    has_text = bool(isinstance(macro_text, str) and macro_text.strip())
+
+    if has_file and has_text:
+        return False, json.dumps({
+            'error': 'Provide either file_path or macro_text, not both.',
+        }, indent=2)
+    if not has_file and not has_text:
+        return False, json.dumps({
+            'error': 'Provide exactly one of file_path or macro_text.',
+        }, indent=2)
+    if has_file and not os.path.isfile(file_path):
+        return False, json.dumps({
+            'error': f'Macro file not found: {file_path}',
+            'file_path': file_path,
+        }, indent=2)
+    return has_file, None
+
+
 @mcp.tool()
 def parse_macro(file_path: str = '', macro_text: str = '') -> str:
     '''
@@ -306,29 +331,107 @@ def parse_macro(file_path: str = '', macro_text: str = '') -> str:
         JSON representation of MacroDocument (preamble, macros, epilogue,
         diagnostics), or a JSON object with an 'error' key on invalid input.
     '''
-    has_file = bool(isinstance(file_path, str) and file_path.strip())
-    has_text = bool(isinstance(macro_text, str) and macro_text.strip())
-
-    if has_file and has_text:
-        return json.dumps({
-            'error': 'Provide either file_path or macro_text, not both.',
-        }, indent=2)
-    if not has_file and not has_text:
-        return json.dumps({
-            'error': 'Provide exactly one of file_path or macro_text.',
-        }, indent=2)
+    has_file, err_json = _validate_macro_input(file_path, macro_text)
+    if err_json is not None:
+        return err_json
 
     try:
-        if has_file:
-            if not os.path.isfile(file_path):
-                return json.dumps({
-                    'error': f'Macro file not found: {file_path}',
-                    'file_path': file_path,
-                }, indent=2)
-            doc = _parse_macro_file(file_path)
-        else:
-            doc = _parse_macro(macro_text)
+        doc = _parse_macro_file(file_path) if has_file else _parse_macro(macro_text)
         return json.dumps(doc.to_dict(), indent=2)
+    except Exception as e:
+        return json.dumps({'error': str(e)}, indent=2)
+
+
+# ---------------------------------------------------------------------------
+# Tool: convert_macro
+# ---------------------------------------------------------------------------
+
+@mcp.tool()
+def convert_macro(
+    file_path: str = '',
+    macro_text: str = '',
+    target: str = 'python',
+    output_path: str = '',
+    macro_name: str = '',
+    strict: bool = False,
+) -> str:
+    '''
+    Convert a classic Datamine (.mac) file or inline macro text offline into
+    either a COM Python script (.py) or a NotebookBuilder Jupyter notebook (.ipynb).
+
+    Provide exactly one of `file_path` or `macro_text` (mutually exclusive).
+
+    Args:
+        file_path: Path to an existing .mac file on disk.
+        macro_text: Raw classic .mac source text.
+        target: Output format: 'python' or 'notebook'.
+        output_path: Optional output path to save the converted .py or .ipynb file.
+        macro_name: Optional single macro name to convert from a multi-macro library.
+        strict: If True, raise an error on interactive/unstructured/unknown constructs.
+
+    Returns:
+        JSON object with 'target', 'saved', 'output_path', 'code_or_summary',
+        'warnings', and 'stats', or {'error': ...} on invalid input/failure.
+    '''
+    has_file, err_json = _validate_macro_input(file_path, macro_text)
+    if err_json is not None:
+        return err_json
+
+    norm_target = (target or '').strip().lower()
+    if norm_target not in ('python', 'notebook'):
+        return json.dumps({
+            'error': f"Invalid target {target!r}. Expected 'python' or 'notebook'.",
+        }, indent=2)
+
+    resolved_macro_name = macro_name.strip() if isinstance(macro_name, str) and macro_name.strip() else None
+    resolved_out = output_path.strip() if isinstance(output_path, str) and output_path.strip() else None
+
+    try:
+        if norm_target == 'python':
+            res = (
+                _macro_file_to_python(file_path, macro_name=resolved_macro_name, strict=strict)
+                if has_file
+                else _macro_to_python(macro_text, macro_name=resolved_macro_name, strict=strict)
+            )
+            code_or_summary = res.code or ''
+        else:
+            res = (
+                _macro_file_to_notebook(
+                    file_path,
+                    macro_name=resolved_macro_name,
+                    strict=strict,
+                    output_path=resolved_out,
+                )
+                if has_file
+                else _macro_to_notebook(
+                    macro_text,
+                    macro_name=resolved_macro_name,
+                    strict=strict,
+                    output_path=resolved_out,
+                )
+            )
+            nb_cells = res.notebook.get('cells', []) if res.notebook else []
+            md_count = sum(1 for c in nb_cells if c.get('cell_type') == 'markdown')
+            code_count = sum(1 for c in nb_cells if c.get('cell_type') == 'code')
+            code_or_summary = (
+                f'Generated Jupyter notebook with {len(nb_cells)} cell(s) '
+                f'({md_count} markdown, {code_count} code).'
+            )
+
+        saved = False
+        saved_path = None
+        if resolved_out:
+            saved_path = res.save(resolved_out)
+            saved = True
+
+        return json.dumps({
+            'target': norm_target,
+            'saved': saved,
+            'output_path': saved_path,
+            'code_or_summary': code_or_summary,
+            'warnings': [w.to_dict() for w in res.warnings],
+            'stats': res.stats,
+        }, indent=2)
     except Exception as e:
         return json.dumps({'error': str(e)}, indent=2)
 

@@ -93,6 +93,7 @@ class TestMcpServer(unittest.TestCase):
             "run_and_diagnose_notebook",
             "read_recent_command_log",
             "assess_workflow_mode",
+            "parse_macro",
         }
         self.assertTrue(expected.issubset(tool_names), f"Missing tools: {expected - tool_names}")
 
@@ -121,6 +122,40 @@ class TestMcpServer(unittest.TestCase):
             0,
             f"COM isolation check failed.\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}",
         )
+
+    def test_parse_macro_tool_accepts_text_or_file_and_rejects_invalid_inputs(self):
+        from dmstudio.mcp_server import parse_macro
+
+        # 1. Neither provided -> clean JSON error
+        err_neither = json.loads(parse_macro())
+        self.assertIn("error", err_neither)
+
+        # 2. Both provided -> clean JSON error
+        fixture_path = os.path.join(
+            _PROJECT_ROOT, "tests", "fixtures", "macros", "valid_sort_copy.mac"
+        )
+        err_both = json.loads(parse_macro(file_path=fixture_path, macro_text="!START a\n!END"))
+        self.assertIn("error", err_both)
+
+        # 3. Missing file -> clean JSON error
+        err_missing = json.loads(parse_macro(file_path="nonexistent_macro_xyz.mac"))
+        self.assertIn("error", err_missing)
+
+        # 4. Valid macro_text
+        res_text = json.loads(
+            parse_macro(macro_text="!START demo\n!COPY &IN(t_collars),&OUT(t_out)\n!END\n")
+        )
+        self.assertNotIn("error", res_text)
+        self.assertEqual(len(res_text["macros"]), 1)
+        self.assertEqual(res_text["macros"][0]["name"], "demo")
+        self.assertEqual(res_text["macros"][0]["statements"][0]["node_type"], "ProcessCall")
+
+        # 5. Valid file_path
+        res_file = json.loads(parse_macro(file_path=fixture_path))
+        self.assertNotIn("error", res_file)
+        self.assertEqual(res_file["source_path"], fixture_path)
+        self.assertEqual(res_file["macros"][0]["name"], "dh_prep")
+        self.assertEqual(res_file["diagnostics"], [])
 
 
 if __name__ == "__main__":

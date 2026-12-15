@@ -55,7 +55,12 @@ from dmstudio.output_capture import (
     command_capture,
 )
 from dmstudio.notebook_runner import run_and_diagnose_notebook
-from dmstudio.macro import assess_workflow_mode
+from dmstudio.macro import (
+    MacroParser,
+    assess_workflow_mode,
+    parse_macro,
+    parse_macro_file,
+)
 
 _LAZY_SUBMODULES = {
     'agent',
@@ -124,8 +129,11 @@ __all__ = [
     'special',
     'superprocess',
     'validator',
-    # Offline macro capabilities & routing
+    # Offline macro capabilities, routing, and parsing
+    'MacroParser',
     'assess_workflow_mode',
+    'parse_macro',
+    'parse_macro_file',
     # Command output capture & diagnostics
     'CommandLogCapture',
     'ExecutionResult',

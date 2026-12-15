@@ -96,6 +96,7 @@ class TestMcpServer(unittest.TestCase):
             "parse_macro",
             "lint_macro",
             "build_macro",
+            "convert_macro",
         }
         self.assertTrue(expected.issubset(tool_names), f"Missing tools: {expected - tool_names}")
 
@@ -303,6 +304,93 @@ class TestMcpServer(unittest.TestCase):
             self.assertTrue(
                 any(d["code"] == "MACRO_NAME_TOO_LONG" for d in res_long["lint_report"]["diagnostics"])
             )
+        finally:
+            if os.path.exists(tmp_dir):
+                shutil.rmtree(tmp_dir)
+
+    def test_convert_macro_tool_duality_targets_save_and_errors(self):
+        import ast
+        import nbformat
+        import shutil
+        from dmstudio.mcp_server import convert_macro
+
+        # 1. Invalid inputs (neither, both, missing file, invalid target)
+        self.assertIn("error", json.loads(convert_macro()))
+        fixture_path = os.path.join(
+            _PROJECT_ROOT, "tests", "fixtures", "macros", "valid_multi_macro_lib.mac"
+        )
+        self.assertIn(
+            "error",
+            json.loads(convert_macro(file_path=fixture_path, macro_text="!START a\n!END")),
+        )
+        self.assertIn("error", json.loads(convert_macro(file_path="missing_xyz.mac")))
+        self.assertIn(
+            "error",
+            json.loads(convert_macro(macro_text="!START a\n!END", target="rust")),
+        )
+
+        # 2. Inline macro_text -> python (in-memory)
+        res_py = json.loads(
+            convert_macro(
+                macro_text="!START demo\n!COPY &IN(t_collars),&OUT(t_out)\n!END\n",
+                target="python",
+            )
+        )
+        self.assertNotIn("error", res_py)
+        self.assertEqual(res_py["target"], "python")
+        self.assertFalse(res_py["saved"])
+        self.assertIsNone(res_py["output_path"])
+        ast.parse(res_py["code_or_summary"])
+        self.assertIn("cmd.copy(", res_py["code_or_summary"])
+        self.assertEqual(res_py["warnings"], [])
+        self.assertEqual(res_py["stats"]["translated_processes"], 1)
+
+        # 3. file_path + macro_name + output_path -> saved .py and saved .ipynb
+        tmp_dir = tempfile.mkdtemp()
+        try:
+            out_py = os.path.join(tmp_dir, "mod_stat.py")
+            saved_py = json.loads(
+                convert_macro(
+                    file_path=fixture_path,
+                    target="python",
+                    output_path=out_py,
+                    macro_name="mod_stat",
+                    strict=True,
+                )
+            )
+            self.assertNotIn("error", saved_py)
+            self.assertTrue(saved_py["saved"])
+            self.assertEqual(saved_py["output_path"], os.path.abspath(out_py))
+            self.assertTrue(os.path.isfile(out_py))
+            self.assertEqual(saved_py["stats"]["converted_macros"], 1)
+
+            out_nb = os.path.join(tmp_dir, "lib.ipynb")
+            saved_nb = json.loads(
+                convert_macro(
+                    file_path=fixture_path,
+                    target="notebook",
+                    output_path=out_nb,
+                )
+            )
+            self.assertNotIn("error", saved_nb)
+            self.assertEqual(saved_nb["target"], "notebook")
+            self.assertTrue(saved_nb["saved"])
+            self.assertEqual(saved_nb["output_path"], os.path.abspath(out_nb))
+            self.assertTrue(isinstance(saved_nb["code_or_summary"], str))
+            self.assertIn("cell", saved_nb["code_or_summary"].lower())
+            with open(out_nb, "r", encoding="utf-8") as f:
+                nb_json = json.load(f)
+            nbformat.validate(nbformat.from_dict(nb_json))
+
+            # 4. strict=True failure returns clean JSON error
+            strict_err = json.loads(
+                convert_macro(
+                    macro_text="!START bad\n!GOTO L1\n!L1:\n!END\n",
+                    target="python",
+                    strict=True,
+                )
+            )
+            self.assertIn("error", strict_err)
         finally:
             if os.path.exists(tmp_dir):
                 shutil.rmtree(tmp_dir)

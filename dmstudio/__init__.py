@@ -63,6 +63,10 @@ from dmstudio.macro import (
     assess_workflow_mode,
     lint_macro,
     lint_macro_file,
+    macro_file_to_notebook,
+    macro_file_to_python,
+    macro_to_notebook,
+    macro_to_python,
     parse_macro,
     parse_macro_file,
 )
@@ -134,7 +138,7 @@ __all__ = [
     'special',
     'superprocess',
     'validator',
-    # Offline macro capabilities, routing, authoring, linting, and parsing
+    # Offline macro capabilities, routing, authoring, linting, parsing, and conversion
     'MacroBuilder',
     'MacroLibrary',
     'MacroLinter',
@@ -142,6 +146,10 @@ __all__ = [
     'assess_workflow_mode',
     'lint_macro',
     'lint_macro_file',
+    'macro_to_python',
+    'macro_file_to_python',
+    'macro_to_notebook',
+    'macro_file_to_notebook',
     'parse_macro',
     'parse_macro_file',
     # Command output capture & diagnostics

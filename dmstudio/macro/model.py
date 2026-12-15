@@ -347,6 +347,34 @@ class MacroDocument:
             'diagnostics': [d.to_dict() for d in self.diagnostics],
         }
 
+    def to_python(
+        self,
+        macro_name: Optional[str] = None,
+        strict: bool = False,
+    ) -> Any:
+        '''Convert this MacroDocument into a Python COM script ConversionResult.'''
+        from dmstudio.macro.converter import document_to_python
+
+        return document_to_python(self, macro_name=macro_name, strict=strict)
+
+    def to_notebook(
+        self,
+        macro_name: Optional[str] = None,
+        strict: bool = False,
+        title: Optional[str] = None,
+        output_path: Optional[str] = None,
+    ) -> Any:
+        '''Convert this MacroDocument into a Jupyter notebook ConversionResult.'''
+        from dmstudio.macro.converter import document_to_notebook
+
+        return document_to_notebook(
+            self,
+            macro_name=macro_name,
+            strict=strict,
+            title=title,
+            output_path=output_path,
+        )
+
 
 NODE_TYPES = (
     ProcessCall,

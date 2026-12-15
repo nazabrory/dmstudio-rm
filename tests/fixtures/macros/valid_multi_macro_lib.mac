@@ -1,0 +1,12 @@
+!START prep_dh, First routine in synthetic multi-macro library
+!REM Sort synthetic drillhole tables
+!MGSORT &IN(t_collars),&OUT(t_col_s),*KEY1(BHID),@ORDER=1.0
+!END
+
+# Inter-macro separator comment
+
+!START mod_stat, Second routine in synthetic multi-macro library
+!LET $MOD#=t_mod1
+!STATS  &IN($MOD#),&OUT(t_mod_st),
+        *F1(AU),*F2(CU),@PRINT=0
+!END

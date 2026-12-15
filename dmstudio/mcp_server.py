@@ -39,7 +39,11 @@ except ImportError:
     )
 
 from dmstudio import command_registry
-from dmstudio.macro import assess_workflow_mode as _assess_workflow_mode
+from dmstudio.macro import (
+    assess_workflow_mode as _assess_workflow_mode,
+    parse_macro as _parse_macro,
+    parse_macro_file as _parse_macro_file,
+)
 from dmstudio.notebook_builder import NotebookBuilder
 from dmstudio.notebook_runner import run_and_diagnose_notebook as _run_nb
 from dmstudio.output_capture import CommandLogCapture
@@ -280,6 +284,53 @@ def assess_workflow_mode(
         require_zero_python=require_zero_python,
     )
     return json.dumps(result, indent=2)
+
+
+# ---------------------------------------------------------------------------
+# Tool: parse_macro
+# ---------------------------------------------------------------------------
+
+@mcp.tool()
+def parse_macro(file_path: str = '', macro_text: str = '') -> str:
+    '''
+    Parse a classic Datamine (.mac) file or inline macro text offline into a
+    line-anchored MacroDocument intermediate representation (IR).
+
+    Provide exactly one of `file_path` or `macro_text` (mutually exclusive).
+
+    Args:
+        file_path: Path to an existing .mac file on disk.
+        macro_text: Raw classic .mac source text.
+
+    Returns:
+        JSON representation of MacroDocument (preamble, macros, epilogue,
+        diagnostics), or a JSON object with an 'error' key on invalid input.
+    '''
+    has_file = bool(isinstance(file_path, str) and file_path.strip())
+    has_text = bool(isinstance(macro_text, str) and macro_text.strip())
+
+    if has_file and has_text:
+        return json.dumps({
+            'error': 'Provide either file_path or macro_text, not both.',
+        }, indent=2)
+    if not has_file and not has_text:
+        return json.dumps({
+            'error': 'Provide exactly one of file_path or macro_text.',
+        }, indent=2)
+
+    try:
+        if has_file:
+            if not os.path.isfile(file_path):
+                return json.dumps({
+                    'error': f'Macro file not found: {file_path}',
+                    'file_path': file_path,
+                }, indent=2)
+            doc = _parse_macro_file(file_path)
+        else:
+            doc = _parse_macro(macro_text)
+        return json.dumps(doc.to_dict(), indent=2)
+    except Exception as e:
+        return json.dumps({'error': str(e)}, indent=2)
 
 
 # ---------------------------------------------------------------------------

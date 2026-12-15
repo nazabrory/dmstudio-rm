@@ -1,0 +1,43 @@
+!START mod_eval, Synthetic block prototype, inpfil, extra, and CSV export
+!LOCDBOFF
+
+!PROTOM &OUT(t_proto),@ROTMOD=0
+N
+Y
+100.0
+200.0
+-50.0
+10.0
+10.0
+5.0
+20
+20
+10
+
+!INPFIL &OUT(t_cutoff)
+ZONE N Y 0
+AU_CUT N Y 0.0
+]
+ok
+
+1,0.5
+2,0.3
+!
+
+!EXTRA &IN(t_assays),&OUT(t_asy_flg),@APPROX=0.0
+# Synthetic grade classification using tutorial assay fields (AU, CU)
+MAT_CLS;a8 = "WASTE"
+IF (AU >= 1.0 AND NOT ABSENT(AU))
+  MAT_CLS = "HIGH"
+ELSEIF (AU >= 0.3 AND NOT ABSENT(AU))
+  MAT_CLS = "LOW"
+ELSE
+  MAT_CLS = "WASTE"
+END
+ERASE(DENSITY)
+GO
+
+!OUTPUT &IN(t_asy_flg),@CSV=1.0,@NODD=0.0,@DPLACE=-1.0,@IMPLICIT=1.0
+t_asy_flg_export.csv
+
+!END

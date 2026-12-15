@@ -121,3 +121,33 @@ _Avoid_: interactive kernel, manual notebook run
 **Cell-paired diagnostic bundle**:
 A structured error payload grouping a failing notebook cell's source code, Python exception traceback, and the exact session log delta produced during that specific cell's execution.
 _Avoid_: full notebook log dump
+
+### Classic Macros
+
+**Datamine macro**:
+A classic Datamine `.mac` plain-text script (`!START`…`!END`) executed natively by Studio RM's macro processor, distinct from COM-driven Python wrappers and Studio RM VBScript/JScript/HTML scripts.
+_Avoid_: script (ambiguous with Python or Studio VBScript/JScript), notebook
+
+**Pure `.mac` workflow**:
+A self-contained, offline-authored workflow consisting solely of one or more classic `.mac` files executed natively in Studio RM with no Python runtime dependency.
+_Avoid_: macro-only mode, standalone script
+
+**Hybrid workflow**:
+An offline-decoupled two-stage workflow combining classic `.mac` files for Studio RM mining/geological processes with Python for pre-processing (generating `.mac` files from configs/schemas) and/or post-processing (analytics, Excel reporting, plotting) via file handoffs, requiring no live COM session.
+_Avoid_: mixed mode, COM-hybrid (live COM orchestration belongs to Pure Python/COM)
+
+**Pure Python/COM workflow**:
+A live-session workflow (Jupyter `.ipynb` or Python script) that drives an active Studio RM instance over Windows COM via `dmcommands`, `dmfiles`, or `!XRUN`, enabling mid-run branching, in-memory/active-project interaction, and automated notebook verification.
+_Avoid_: Python-only (it requires a live Studio RM COM session)
+
+**Macro library**:
+A classic `.mac` file containing one or more named `!START ... !END` macro blocks (single-macro by default, or multi-macro when several routines share one file).
+_Avoid_: macro script (ambiguous with a single routine)
+
+**Inline stdin block**:
+Process-specific input lines embedded directly beneath a `!PROCESS` invocation inside a `.mac` file (consumed automatically because `!KBOFF` is active), each closed by its own terminator (`GO` for `!EXTRA`, `END` for `!PICREC`, `]`+`ok`+`!` for `!INPFIL`, `EXIT` for `!OPSYS`).
+_Avoid_: body block, raw arguments
+
+**Headless macro runner**:
+A subprocess coordinator (`dmstudio.macro.runner`) that pre-flight lints, short-path stages, syntax-checks (`!NOXRUN`), and executes (`!XRUN`) a classic `.mac` file against the active Studio RM sandbox wrapped in modal dialog dismissal, timeout guards, and `Command.log` capture, without attaching direct COM handles to the MCP server.
+_Avoid_: direct COM macro call, manual `!XRUN`

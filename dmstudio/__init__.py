@@ -56,6 +56,8 @@ from dmstudio.output_capture import (
 )
 from dmstudio.notebook_runner import run_and_diagnose_notebook
 from dmstudio.macro import (
+    MacroBuilder,
+    MacroLibrary,
     MacroParser,
     assess_workflow_mode,
     macro_file_to_notebook,
@@ -133,7 +135,9 @@ __all__ = [
     'special',
     'superprocess',
     'validator',
-    # Offline macro capabilities, routing, parsing, and conversion
+    # Offline macro capabilities, routing, authoring, parsing, and conversion
+    'MacroBuilder',
+    'MacroLibrary',
     'MacroParser',
     'assess_workflow_mode',
     'macro_to_python',

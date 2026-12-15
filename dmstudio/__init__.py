@@ -55,7 +55,7 @@ from dmstudio.output_capture import (
     command_capture,
 )
 from dmstudio.notebook_runner import run_and_diagnose_notebook
-from dmstudio.macro import assess_workflow_mode
+from dmstudio.macro import MacroBuilder, MacroLibrary, assess_workflow_mode
 
 _LAZY_SUBMODULES = {
     'agent',
@@ -125,6 +125,8 @@ __all__ = [
     'superprocess',
     'validator',
     # Offline macro capabilities & routing
+    'MacroBuilder',
+    'MacroLibrary',
     'assess_workflow_mode',
     # Command output capture & diagnostics
     'CommandLogCapture',

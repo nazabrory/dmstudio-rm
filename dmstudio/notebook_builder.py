@@ -201,19 +201,15 @@ class NotebookBuilder:
             self.add_code(code_content)
         return self
 
-    def save(self):
+    def to_dict(self):
         '''
-        save
-        ----
+        to_dict
+        -------
 
-        Write the notebook to disk as a valid Jupyter Notebook (nbformat v4).
-
-        Returns:
-        --------
-        str
-            Absolute path to the written notebook file.
+        Return the notebook as an nbformat v4 JSON-serializable dictionary
+        without writing to disk.
         '''
-        notebook = {
+        return {
             'nbformat': self._NBFORMAT,
             'nbformat_minor': self._NBFORMAT_MINOR,
             'metadata': {
@@ -227,8 +223,22 @@ class NotebookBuilder:
                     'version': '3.9.0',
                 },
             },
-            'cells': self._cells,
+            'cells': list(self._cells),
         }
+
+    def save(self):
+        '''
+        save
+        ----
+
+        Write the notebook to disk as a valid Jupyter Notebook (nbformat v4).
+
+        Returns:
+        --------
+        str
+            Absolute path to the written notebook file.
+        '''
+        notebook = self.to_dict()
 
         abs_path = os.path.abspath(self.filename)
         with open(abs_path, 'w', encoding='utf-8') as fh:

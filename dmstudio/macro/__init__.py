@@ -38,6 +38,15 @@ from dmstudio.macro.model import (
     ProtomBlock,
     RawStatement,
 )
+from dmstudio.macro.converter import (
+    ConversionResult,
+    ConversionWarning,
+    MacroConversionError,
+    macro_file_to_notebook,
+    macro_file_to_python,
+    macro_to_notebook,
+    macro_to_python,
+)
 from dmstudio.macro.parser import MacroParser, parse_macro, parse_macro_file
 
 __all__ = [
@@ -48,6 +57,13 @@ __all__ = [
     'SOFT_TRIGGERS',
     'WORKFLOW_MODES',
     'assess_workflow_mode',
+    'ConversionResult',
+    'ConversionWarning',
+    'MacroConversionError',
+    'macro_to_python',
+    'macro_file_to_python',
+    'macro_to_notebook',
+    'macro_file_to_notebook',
     'MacroParser',
     'parse_macro',
     'parse_macro_file',

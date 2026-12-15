@@ -166,6 +166,7 @@ celerybeat-schedule
 # ---------------------------------------------------------------------------
 # Exclude core package init from being ignored
 !/dmstudio/__init__.py
+!/dmstudio/**/__init__.py
 
 # Allow committing tutorial/case-study files
 !/tutorials/**/*.rmproj

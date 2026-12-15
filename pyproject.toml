@@ -35,7 +35,7 @@ Homepage = "https://github.com/nazabrory/dmstudio-rm"
 dmstudio-mcp = "dmstudio.mcp_server:main"
 
 [tool.setuptools]
-packages = ["dmstudio"]
+packages = ["dmstudio", "dmstudio.macro"]
 include-package-data = true
 
 [tool.setuptools.package-data]

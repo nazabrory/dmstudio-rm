@@ -1,7 +1,6 @@
 import re
 import time
 
-import dmstudio.initialize
 from dmstudio import validator
 from dmstudio.output_capture import CommandLogCapture, classify_log_delta, ExecutionResult
 
@@ -36,6 +35,7 @@ class init(object):
         self.version = version
         self.strict = strict
         if self.oScript is None:
+            import dmstudio.initialize
             self.oScript = dmstudio.initialize.studio(self.version)
         self.last_result = None
         self.last_output = ''

@@ -20,6 +20,13 @@ from dmstudio.macro.capabilities import (
     WORKFLOW_MODES,
     assess_workflow_mode,
 )
+from dmstudio.macro.linter import (
+    LintDiagnostic,
+    LintReport,
+    MacroLinter,
+    lint_macro,
+    lint_macro_file,
+)
 from dmstudio.macro.model import (
     BlankLine,
     Comment,
@@ -75,6 +82,11 @@ __all__ = [
     'MacroParser',
     'parse_macro',
     'parse_macro_file',
+    'MacroLinter',
+    'LintReport',
+    'LintDiagnostic',
+    'lint_macro',
+    'lint_macro_file',
     'ParseDiagnostic',
     'MacroDocument',
     'MacroBlock',

@@ -58,8 +58,11 @@ from dmstudio.notebook_runner import run_and_diagnose_notebook
 from dmstudio.macro import (
     MacroBuilder,
     MacroLibrary,
+    MacroLinter,
     MacroParser,
     assess_workflow_mode,
+    lint_macro,
+    lint_macro_file,
     macro_file_to_notebook,
     macro_file_to_python,
     macro_to_notebook,
@@ -135,11 +138,14 @@ __all__ = [
     'special',
     'superprocess',
     'validator',
-    # Offline macro capabilities, routing, authoring, parsing, and conversion
+    # Offline macro capabilities, routing, authoring, linting, parsing, and conversion
     'MacroBuilder',
     'MacroLibrary',
+    'MacroLinter',
     'MacroParser',
     'assess_workflow_mode',
+    'lint_macro',
+    'lint_macro_file',
     'macro_to_python',
     'macro_file_to_python',
     'macro_to_notebook',

@@ -94,6 +94,8 @@ class TestMcpServer(unittest.TestCase):
             "read_recent_command_log",
             "assess_workflow_mode",
             "parse_macro",
+            "lint_macro",
+            "build_macro",
             "convert_macro",
         }
         self.assertTrue(expected.issubset(tool_names), f"Missing tools: {expected - tool_names}")
@@ -157,6 +159,154 @@ class TestMcpServer(unittest.TestCase):
         self.assertEqual(res_file["source_path"], fixture_path)
         self.assertEqual(res_file["macros"][0]["name"], "dh_prep")
         self.assertEqual(res_file["diagnostics"], [])
+
+    def test_lint_macro_tool_duality_and_diagnostics(self):
+        from dmstudio.mcp_server import lint_macro
+
+        # 1. Neither provided -> clean JSON error
+        err_neither = json.loads(lint_macro())
+        self.assertIn("error", err_neither)
+
+        # 2. Both provided -> clean JSON error
+        fixture_path = os.path.join(
+            _PROJECT_ROOT, "tests", "fixtures", "macros", "valid_sort_copy.mac"
+        )
+        err_both = json.loads(lint_macro(file_path=fixture_path, macro_text="!START a\n!END\n"))
+        self.assertIn("error", err_both)
+
+        # 3. Missing file -> clean JSON error
+        err_missing = json.loads(lint_macro(file_path="nonexistent_lint_xyz.mac"))
+        self.assertIn("error", err_missing)
+
+        # 4. Valid file_path
+        res_file = json.loads(lint_macro(file_path=fixture_path))
+        self.assertNotIn("error", res_file)
+        self.assertTrue(res_file["valid"])
+        self.assertEqual(res_file["error_count"], 0)
+
+        # 5. Failing macro_text catches errors
+        res_bad = json.loads(
+            lint_macro(macro_text="!START bad\n!LOCVAR $X=1\n!GOTO MISSING\n!END\n")
+        )
+        self.assertFalse(res_bad["valid"])
+        self.assertEqual(res_bad["error_count"], 2)
+        codes = {d["code"] for d in res_bad["diagnostics"]}
+        self.assertEqual(codes, {"MYTH_DIRECTIVE", "UNDEFINED_LABEL"})
+
+    def test_build_macro_tool_contract_and_strict_lint_write_blocking(self):
+        import shutil
+        from dmstudio.mcp_server import build_macro
+
+        tmp_dir = tempfile.mkdtemp()
+        try:
+            # 1. Valid steps without output_path -> saved=False, valid=True, contract keys present
+            res_mem = json.loads(
+                build_macro(
+                    macro_name="dh_prep",
+                    steps=[
+                        {"type": "comment", "text": "Sort collars"},
+                        {"type": "let", "name": "IN_COL", "value": "t_collars"},
+                        {
+                            "type": "command",
+                            "command_name": "mgsort",
+                            "args": {"in_i": "$IN_COL#", "out_o": "t_sorted", "keys_f": ["BHID"]},
+                        },
+                    ],
+                )
+            )
+            for key in ("macro_text", "saved", "output_path", "lint_report", "line_count", "next_steps"):
+                self.assertIn(key, res_mem)
+            self.assertFalse(res_mem["saved"])
+            self.assertTrue(res_mem["lint_report"]["valid"])
+            self.assertEqual(res_mem["lint_report"]["error_count"], 0)
+            self.assertIn("!START dh_prep", res_mem["macro_text"])
+            self.assertGreater(res_mem["line_count"], 0)
+            self.assertIsInstance(res_mem["next_steps"], list)
+
+            # 2. Valid steps with output_path -> writes to disk (saved=True)
+            good_path = os.path.join(tmp_dir, "dh_prep.mac")
+            res_saved = json.loads(
+                build_macro(
+                    macro_name="dh_prep",
+                    steps=[
+                        {"type": "command", "command_name": "copy", "args": {"in_i": "t_collars", "out_o": "t_out"}},
+                    ],
+                    output_path=good_path,
+                )
+            )
+            self.assertTrue(res_saved["saved"])
+            self.assertTrue(os.path.isfile(good_path))
+            with open(good_path, "r", encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), res_saved["macro_text"])
+
+            # 3. Error diagnostic + strict_lint=True -> BLOCKS disk write (saved=False)
+            blocked_path = os.path.join(tmp_dir, "blocked.mac")
+            res_blocked = json.loads(
+                build_macro(
+                    macro_name="bad_mac",
+                    steps=[
+                        {"type": "raw", "lines": ["!LOCVAR $X=1"]},
+                        {"type": "goto", "label": "NO_SUCH_LABEL"},
+                    ],
+                    output_path=blocked_path,
+                    strict_lint=True,
+                )
+            )
+            self.assertFalse(res_blocked["saved"])
+            self.assertFalse(os.path.exists(blocked_path))
+            self.assertFalse(res_blocked["lint_report"]["valid"])
+            self.assertGreaterEqual(res_blocked["lint_report"]["error_count"], 2)
+
+            # 4. Missing required process param + strict_lint=True -> ALSO blocks disk write
+            blocked_schema_path = os.path.join(tmp_dir, "blocked_schema.mac")
+            res_schema_blocked = json.loads(
+                build_macro(
+                    macro_name="bad_arg",
+                    steps=[
+                        {"type": "command", "command_name": "copy", "args": {"in_i": "t_collars"}},
+                    ],
+                    output_path=blocked_schema_path,
+                    strict_lint=True,
+                )
+            )
+            self.assertFalse(res_schema_blocked["saved"])
+            self.assertFalse(os.path.exists(blocked_schema_path))
+            self.assertTrue(
+                any(d["code"] == "MISSING_REQUIRED_PARAM" for d in res_schema_blocked["lint_report"]["diagnostics"])
+            )
+
+            # 5. strict_lint=False allows writing despite errors
+            forced_path = os.path.join(tmp_dir, "forced.mac")
+            res_forced = json.loads(
+                build_macro(
+                    macro_name="bad_mac",
+                    steps=[{"type": "goto", "label": "NO_SUCH_LABEL"}],
+                    output_path=forced_path,
+                    strict_lint=False,
+                )
+            )
+            self.assertTrue(res_forced["saved"])
+            self.assertTrue(os.path.isfile(forced_path))
+            self.assertFalse(res_forced["lint_report"]["valid"])
+
+            # 6. >8-char macro_name blocks write via lint_report instead of crashing
+            long_name_path = os.path.join(tmp_dir, "long_name.mac")
+            res_long = json.loads(
+                build_macro(
+                    macro_name="TOO_LONG_MACNAME",
+                    steps=[{"type": "comment", "text": "hello"}],
+                    output_path=long_name_path,
+                    strict_lint=True,
+                )
+            )
+            self.assertFalse(res_long["saved"])
+            self.assertFalse(os.path.exists(long_name_path))
+            self.assertTrue(
+                any(d["code"] == "MACRO_NAME_TOO_LONG" for d in res_long["lint_report"]["diagnostics"])
+            )
+        finally:
+            if os.path.exists(tmp_dir):
+                shutil.rmtree(tmp_dir)
 
     def test_convert_macro_tool_duality_targets_save_and_errors(self):
         import ast

@@ -14,6 +14,7 @@ from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Seque
 
 from dmstudio import command_registry
 from dmstudio.macro.capabilities import MAC_HARD_LIMITS
+from dmstudio.macro.linter import LintReport, _sequential_prefix_and_suffix, lint_macro
 
 
 _FORBIDDEN_MACRO_NAME_PREFIXES = ('@', '&', '*', '!')
@@ -21,10 +22,6 @@ _FORBIDDEN_MACRO_NAME_CHARS = set(" \t\r\n=><',")
 _LINE_MAX_CHARS = MAC_HARD_LIMITS['line_max_chars']
 _MACRO_NAME_MAX_CHARS = MAC_HARD_LIMITS['macro_name_max_chars']
 _STDIN_HELPER_COMMANDS = frozenset({'extra', 'inpfil', 'protom', 'output', 'picrec', 'opsys'})
-_SEQUENTIAL_PREFIX_OVERRIDES = {
-    'fields_f': 'f',
-    'inmods_i': 'in',
-}
 
 
 def _validate_macro_name(name: str) -> str:
@@ -54,6 +51,28 @@ def _validate_rendered_lines(lines: List[str]) -> None:
                 f'Rendered line {idx} exceeds Studio RM {_LINE_MAX_CHARS}-character limit '
                 f'({len(line)} chars): {line!r}'
             )
+
+
+def _save_macro_text(
+    text: str,
+    path: Union[str, os.PathLike],
+    *,
+    encoding: str = 'utf-8',
+    validate: bool = True,
+) -> str:
+    '''Optionally lint rendered .mac text and write it to disk, returning the absolute path.'''
+    if validate:
+        report = lint_macro(text)
+        if not report.is_valid:
+            details = '; '.join(f'line {d.line} [{d.code}]: {d.message}' for d in report.errors)
+            raise ValueError(f'Macro lint failed with {report.error_count} error(s): {details}')
+    abs_path = os.path.abspath(os.fspath(path))
+    parent = os.path.dirname(abs_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(abs_path, 'w', encoding=encoding, newline='\n') as fh:
+        fh.write(text)
+    return abs_path
 
 
 class MacroVar(str):
@@ -238,17 +257,6 @@ def _format_param_value(value: Any) -> str:
     if not is_quoted and not is_braced and not is_var and (' ' in text or ',' in text):
         return f"'{text}'"
     return text
-
-
-def _sequential_prefix_and_suffix(list_name: str) -> Tuple[str, str]:
-    '''Return (cli_prefix, suffix) for a canonical list parameter like keys_f or inmods_i.'''
-    suffix = list_name.rsplit('_', 1)[-1]
-    if list_name in _SEQUENTIAL_PREFIX_OVERRIDES:
-        return _SEQUENTIAL_PREFIX_OVERRIDES[list_name], suffix
-    stem = list_name[: -(len(suffix) + 1)]
-    if stem.endswith('s') and len(stem) > 1:
-        stem = stem[:-1]
-    return stem, suffix
 
 
 def _resolve_sequential_arg(
@@ -1076,16 +1084,19 @@ class MacroBuilder:
         '''Alias for render().'''
         return self.render()
 
-    def save(self, path: Union[str, os.PathLike], *, encoding: str = 'utf-8') -> str:
-        '''Write rendered .mac output to disk and return the absolute path.'''
-        text = self.render()
-        abs_path = os.path.abspath(os.fspath(path))
-        parent = os.path.dirname(abs_path)
-        if parent:
-            os.makedirs(parent, exist_ok=True)
-        with open(abs_path, 'w', encoding=encoding, newline='\n') as fh:
-            fh.write(text)
-        return abs_path
+    def lint(self) -> LintReport:
+        '''Render and lint this macro block offline, returning a LintReport.'''
+        return lint_macro(self.render())
+
+    def save(
+        self,
+        path: Union[str, os.PathLike],
+        *,
+        encoding: str = 'utf-8',
+        validate: bool = True,
+    ) -> str:
+        '''Write rendered .mac output to disk (lint-gated by default) and return the absolute path.'''
+        return _save_macro_text(self.render(), path, encoding=encoding, validate=validate)
 
     def __str__(self) -> str:
         return self.render()
@@ -1179,16 +1190,19 @@ class MacroLibrary:
         '''Alias for render().'''
         return self.render()
 
-    def save(self, path: Union[str, os.PathLike], *, encoding: str = 'utf-8') -> str:
-        '''Write rendered multi-macro .mac library to disk and return absolute path.'''
-        text = self.render()
-        abs_path = os.path.abspath(os.fspath(path))
-        parent = os.path.dirname(abs_path)
-        if parent:
-            os.makedirs(parent, exist_ok=True)
-        with open(abs_path, 'w', encoding=encoding, newline='\n') as fh:
-            fh.write(text)
-        return abs_path
+    def lint(self) -> LintReport:
+        '''Render and lint this multi-macro library offline, returning a LintReport.'''
+        return lint_macro(self.render())
+
+    def save(
+        self,
+        path: Union[str, os.PathLike],
+        *,
+        encoding: str = 'utf-8',
+        validate: bool = True,
+    ) -> str:
+        '''Write rendered multi-macro .mac library to disk (lint-gated by default) and return absolute path.'''
+        return _save_macro_text(self.render(), path, encoding=encoding, validate=validate)
 
     def __str__(self) -> str:
         return self.render()

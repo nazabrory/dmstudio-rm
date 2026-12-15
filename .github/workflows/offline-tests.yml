@@ -34,6 +34,7 @@ jobs:
         run: >
           python -m unittest -v
           tests/test_macro_capabilities.py
+          tests/test_macro_builder.py
           tests/test_macro_parser.py
           tests/test_mcp_server.py
           tests/test_output_capture.py
@@ -67,6 +68,7 @@ jobs:
         run: >
           python -m unittest -v
           tests/test_macro_capabilities.py
+          tests/test_macro_builder.py
           tests/test_macro_parser.py
           tests/test_mcp_server.py
           tests/test_output_capture.py

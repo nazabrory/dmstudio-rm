@@ -39,6 +39,7 @@ from dmstudio import command_registry
 from dmstudio import output_capture
 from dmstudio import notebook_runner
 from dmstudio import macro
+from dmstudio import skill
 
 # Shortcuts (offline / zero-COM)
 from dmstudio.version import __version__
@@ -137,6 +138,7 @@ __all__ = [
     'output_capture',
     'sandbox',
     'scratch',
+    'skill',
     'special',
     'superprocess',
     'validator',

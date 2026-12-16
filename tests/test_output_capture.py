@@ -68,6 +68,22 @@ class TestOutputCapture(unittest.TestCase):
             if os.path.exists(temp_path):
                 os.remove(temp_path)
 
+    def test_classify_log_delta_classic_macro_errors(self):
+        from dmstudio.output_capture import classify_log_delta
+
+        samples = [
+            "15/12/2026 10:00:00 : >>>  ERR 72 <<< ( 0) IN RUN\n",
+            "15/12/2026 10:00:01 : >>>  ERR 75 <<< ( 3) IN MACGET\n",
+            "15/12/2026 10:00:02 : MACRO ABORTED - FATAL ERROR IN PROCESS\n",
+            "15/12/2026 10:00:03 : >>>  MACRO NAME NOT FOUND <<<\n",
+            "15/12/2026 10:00:04 : >>>  SYSTEM FILE NOT FOUND <<<\n",
+        ]
+        for sample in samples:
+            with self.subTest(sample=sample.strip()):
+                success, errors, warnings = classify_log_delta(sample)
+                self.assertFalse(success, msg=f"Expected failure for: {sample!r}")
+                self.assertGreater(len(errors), 0, msg=f"Expected error match for: {sample!r}")
+
 
 if __name__ == "__main__":
     unittest.main()

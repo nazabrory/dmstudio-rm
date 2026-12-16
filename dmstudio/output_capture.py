@@ -39,6 +39,15 @@ ERROR_PATTERNS = [
     re.compile(r'.*SYNTAX ERROR.*', re.IGNORECASE),
     re.compile(r'.*INVALID FIELD.*', re.IGNORECASE),
     re.compile(r'.*INVALID PARAMETER.*', re.IGNORECASE),
+    # Classic Datamine .mac / !XRUN / !NOXRUN failure tokens
+    re.compile(r'\bERR\s+\d+\b', re.IGNORECASE),
+    re.compile(r'MACRO\s+ABORTED', re.IGNORECASE),
+    re.compile(r'MACRO\s+NAME\s+NOT\s+FOUND', re.IGNORECASE),
+    re.compile(r'SYSTEM\s+FILE\s+NOT\s+FOUND', re.IGNORECASE),
+    re.compile(r'SUBSTITUTION\s+(?:STRING\s+NOT\s+IN\s+QUOTES|VARIABLE\s+BLANK)', re.IGNORECASE),
+    re.compile(r'NULL\s+SUBSTITUTION\s+VARIABLE', re.IGNORECASE),
+    re.compile(r'LABEL\s+NOT\s+FOUND', re.IGNORECASE),
+    re.compile(r'MACRO\s+(?:ERROR|FAILED|TERMINATED)', re.IGNORECASE),
 ]
 
 WARNING_PATTERNS = [

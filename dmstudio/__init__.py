@@ -60,6 +60,7 @@ from dmstudio.macro import (
     MacroLibrary,
     MacroLinter,
     MacroParser,
+    MacroRunResult,
     assess_workflow_mode,
     lint_macro,
     lint_macro_file,
@@ -69,6 +70,7 @@ from dmstudio.macro import (
     macro_to_python,
     parse_macro,
     parse_macro_file,
+    run_and_diagnose_macro,
 )
 
 _LAZY_SUBMODULES = {
@@ -143,6 +145,7 @@ __all__ = [
     'MacroLibrary',
     'MacroLinter',
     'MacroParser',
+    'MacroRunResult',
     'assess_workflow_mode',
     'lint_macro',
     'lint_macro_file',
@@ -152,6 +155,7 @@ __all__ = [
     'macro_file_to_notebook',
     'parse_macro',
     'parse_macro_file',
+    'run_and_diagnose_macro',
     # Command output capture & diagnostics
     'CommandLogCapture',
     'ExecutionResult',

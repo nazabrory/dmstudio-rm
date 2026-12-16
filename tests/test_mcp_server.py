@@ -97,7 +97,9 @@ class TestMcpServer(unittest.TestCase):
             "lint_macro",
             "build_macro",
             "convert_macro",
+            "run_and_diagnose_macro",
         }
+        self.assertEqual(len(expected), 12)
         self.assertTrue(expected.issubset(tool_names), f"Missing tools: {expected - tool_names}")
 
     def test_mcp_server_import_has_no_win32com(self):
@@ -394,6 +396,38 @@ class TestMcpServer(unittest.TestCase):
         finally:
             if os.path.exists(tmp_dir):
                 shutil.rmtree(tmp_dir)
+
+    def test_run_and_diagnose_macro_tool_contract_and_package_exports(self):
+        from dmstudio import run_and_diagnose_macro as top_run_macro
+        from dmstudio.macro import (
+            MacroRunResult,
+            run_and_diagnose_macro as macro_run_macro,
+        )
+        from dmstudio.mcp_server import run_and_diagnose_macro
+
+        self.assertIs(top_run_macro, macro_run_macro)
+
+        # 1. Missing file -> FILE_NOT_FOUND
+        res_missing = json.loads(run_and_diagnose_macro(file_path="missing_macro_xyz.mac"))
+        self.assertFalse(res_missing["success"])
+        self.assertEqual(res_missing["error_type"], "FILE_NOT_FOUND")
+        self.assertEqual(res_missing["stage"], "preflight")
+
+        # 2. Neither/both -> INVALID_INPUT
+        res_neither = json.loads(run_and_diagnose_macro())
+        self.assertFalse(res_neither["success"])
+        self.assertEqual(res_neither["error_type"], "INVALID_INPUT")
+
+        # 3. Lint failure -> LINT_ERROR without COM spawn
+        res_lint = json.loads(
+            run_and_diagnose_macro(macro_text="!START bad\n!LOCVAR $X=1\n!END\n")
+        )
+        self.assertFalse(res_lint["success"])
+        self.assertEqual(res_lint["stage"], "lint")
+        self.assertEqual(res_lint["error_type"], "LINT_ERROR")
+        self.assertGreater(len(res_lint["lint_diagnostics"]), 0)
+        for key in MacroRunResult(success=False, stage="lint").to_dict():
+            self.assertIn(key, res_lint)
 
 
 if __name__ == "__main__":

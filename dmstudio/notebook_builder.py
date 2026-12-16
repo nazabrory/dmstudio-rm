@@ -201,6 +201,22 @@ class NotebookBuilder:
             self.add_code(code_content)
         return self
 
+    @property
+    def cell_count(self):
+        '''Return the number of cells currently in the notebook.'''
+        return len(self._cells)
+
+    def prepend_code_lines(self, cell_index, lines):
+        '''Prepend source lines before the existing content of a code cell.'''
+        cell = self._cells[cell_index]
+        if cell.get('cell_type') != 'code':
+            raise ValueError(f'Cell {cell_index} is not a code cell.')
+        prefix = '\n'.join(lines) if not isinstance(lines, str) else lines
+        existing = ''.join(cell.get('source', []))
+        combined = f'{prefix}\n{existing}' if existing else prefix
+        cell['source'] = _split_lines(combined)
+        return self
+
     def to_dict(self):
         '''
         to_dict

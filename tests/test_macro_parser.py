@@ -244,6 +244,35 @@ class TestMacroParserSlice3(unittest.TestCase):
         self.assertEqual(finish_lbl.label, "FINISH")
         self.assertEqual(doc.to_text(), text.rstrip("\n"))
 
+    def test_label_variants_builder_parser_linter_round_trip(self):
+        from dmstudio.macro import LabelDirective, MacroBuilder, lint_macro, parse_macro
+
+        mb = MacroBuilder('lbl_rt')
+        mb.goto('TOP')
+        mb.label('TOP', comment='start')
+        mb.cmd.copy(in_i='t_collars', out_o='t_out')
+        mac_text = mb.render()
+        doc = parse_macro(mac_text)
+        self.assertEqual(doc.diagnostics, [])
+        labels = [s for s in doc.macros[0].statements if isinstance(s, LabelDirective)]
+        self.assertEqual(len(labels), 1)
+        self.assertEqual(labels[0].label, 'TOP')
+        self.assertEqual(labels[0].comment, 'start')
+        self.assertEqual(lint_macro(mac_text).error_count, 0)
+
+        # Leading-colon :LABEL syntax also parses and lints with 0 errors
+        colon_mac = (
+            '!START lbl_col\n'
+            '!GOTO NEXT\n'
+            ':NEXT\n'
+            '!END\n'
+        )
+        colon_doc = parse_macro(colon_mac)
+        self.assertEqual(colon_doc.diagnostics, [])
+        self.assertIsInstance(colon_doc.macros[0].statements[1], LabelDirective)
+        self.assertEqual(colon_doc.macros[0].statements[1].label, 'NEXT')
+        self.assertEqual(lint_macro(colon_mac).error_count, 0)
+
     def test_unclosed_if_block_and_stray_endif_degrade_gracefully(self):
         from dmstudio.macro import IfBlock, RawStatement, parse_macro
 

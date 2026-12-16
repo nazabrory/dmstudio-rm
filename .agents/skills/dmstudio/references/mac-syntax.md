@@ -9,7 +9,7 @@ Consult this reference whenever authoring, editing, or debugging classic Datamin
 - **Line length**: Strictly ≤256 characters per physical line (target ~100–120 chars).
 - **Whitespace**: Spaces only — **no `<Tab>` characters** anywhere in the file.
 - **No myth directives**: Never emit `!LOCVAR`, `!LOOP`, `!ENDLOOP`, `!RUNMAC`, `!ENDM`, `!ECHOON`, `!ECHOOFF`, `!WAIT`, or `!STOP`. Classic Studio RM does not recognize them.
-- **Balanced control flow**: Every block `!IF (...)` must close with `!ENDIF`; every `!GOTO` / `!GOSUB` target must have a matching label (`!LABEL <name>` or `!<name>:`).
+- **Balanced control flow**: Every block `!IF (...)` must close with `!ENDIF`; every `!GOTO` / `!GOSUB` target must have a matching label (`!<name>:` or `:<name>`).
 
 ## Canonical Formatting & Directives
 
@@ -39,6 +39,6 @@ Because macros run with `!KBOFF` active, interactive process prompts are supplie
 
 ## Table-Driven Control Flow (When Pure `.mac` Loops Are Explicitly Requested)
 
-Classic `.mac` has no `for`/`while` loop syntax. Iterate over rows using `!FILE` / `!FIELD` with `!IF ... GOTO` and labels (`!<LABEL>:` or `!LABEL <LABEL>`):
+Classic `.mac` has no `for`/`while` loop syntax. Iterate over rows using `!FILE` / `!FIELD` with `!IF ... GOTO` and labels (`!<LABEL>:` or `:<LABEL>`):
 - Prefer **Hybrid** (`Python → .mac`) when iterating over ≥5 pits/models/cutoffs to avoid `!GOTO` drift.
 - Only emit `!GOTO` loops when the user explicitly requires zero Python dependency.

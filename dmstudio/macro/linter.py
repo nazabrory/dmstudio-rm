@@ -11,10 +11,12 @@ and dmstudio.macro.parser without duplicating process schemas.
 import re
 from collections import Counter
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, Iterator, List, Optional, Pattern, Set, Tuple
+from typing import Any, Dict, List, Optional, Pattern, Set, Tuple
 
 from dmstudio import command_registry
 from dmstudio.macro.capabilities import (
+    FORBIDDEN_MACRO_NAME_CHARS,
+    FORBIDDEN_MACRO_NAME_PREFIXES,
     INTERACTIVE_MAC_DIRECTIVES,
     MAC_HARD_LIMITS,
     assess_workflow_mode,
@@ -39,12 +41,11 @@ from dmstudio.macro.model import (
     ProcessCall,
     ProtomBlock,
     RawStatement,
+    iter_block_nodes,
 )
 from dmstudio.macro.parser import MacroParser, _strip_inline_comment
 
 
-_FORBIDDEN_MACRO_NAME_PREFIXES = ('@', '&', '*', '!')
-_FORBIDDEN_MACRO_NAME_CHARS = set(" \t\r\n=><',")
 _MYTH_DIRECTIVE_HINTS = {
     '!LOCVAR': 'Use !LET $NAME#=value to assign macro variables (or !LOCDBOFF for project folder lookup scope).',
     '!LOOP': 'Classic .mac has no !LOOP directive. Use a label (!TOP:), !LET counter, and !IF ..., GOTO TOP.',
@@ -139,17 +140,6 @@ class LintReport:
         }
 
 
-def _iter_nodes(nodes: List[MacroNode]) -> Iterator[MacroNode]:
-    '''Yield all IR nodes in source order, descending into IfBlock branches.'''
-    for node in nodes:
-        yield node
-        if isinstance(node, IfBlock):
-            yield from _iter_nodes(node.then_body)
-            for branch in node.elseif_branches:
-                yield from _iter_nodes(branch.body)
-            yield from _iter_nodes(node.else_body)
-
-
 def _param_prefix_and_dict(node: Any, pname: str) -> Tuple[str, Dict[str, str]]:
     if pname.endswith(('_i', '_o')):
         return '&', node.files
@@ -173,7 +163,7 @@ def _sequential_prefix_and_suffix(list_name: str) -> Tuple[str, str]:
 def _collect_opsys_lines(doc: MacroDocument) -> Set[int]:
     opsys_lines: Set[int] = set()
     for block in doc.macros:
-        for node in _iter_nodes(block.statements):
+        for node in iter_block_nodes(block.statements):
             if isinstance(node, OpsysBlock):
                 opsys_lines.update(range(node.line_start, node.line_end + 1))
     return opsys_lines
@@ -312,7 +302,7 @@ class MacroLinter:
                     hint=f'Shorten the !START macro name to {max_name} characters or fewer.',
                 )
             )
-        if name[0] in _FORBIDDEN_MACRO_NAME_PREFIXES or any(ch in _FORBIDDEN_MACRO_NAME_CHARS for ch in name):
+        if name[0] in FORBIDDEN_MACRO_NAME_PREFIXES or any(ch in FORBIDDEN_MACRO_NAME_CHARS for ch in name):
             diags.append(
                 LintDiagnostic(
                     code='INVALID_MACRO_NAME',
@@ -412,7 +402,7 @@ class MacroLinter:
         '''Validate !GOTO / !GOSUB labels and return True if a backward loop jump exists.'''
         label_lines: Dict[str, int] = {}
         lower_map: Dict[str, str] = {}
-        for node in _iter_nodes(block.statements):
+        for node in iter_block_nodes(block.statements):
             if isinstance(node, LabelDirective) and node.label:
                 label_lines.setdefault(node.label, node.line_start)
                 lower_map.setdefault(node.label.lower(), node.label)
@@ -446,7 +436,7 @@ class MacroLinter:
                 )
             )
 
-        for node in _iter_nodes(block.statements):
+        for node in iter_block_nodes(block.statements):
             if isinstance(node, GotoDirective):
                 _validate_target(node.target, node.line_start, '!GOTO')
             elif isinstance(node, IfSingleLine) and node.action_type in ('GOTO', 'GOSUB'):
@@ -682,7 +672,7 @@ class MacroLinter:
 
         for block in doc.macros:
             cmd_counts: Counter = Counter()
-            for node in _iter_nodes(block.statements):
+            for node in iter_block_nodes(block.statements):
                 if isinstance(node, _PROCESS_NODE_TYPES) and node.command:
                     cmd_lower = node.command.lower()
                     cmd_counts[cmd_lower] += 1
@@ -744,7 +734,7 @@ class MacroLinter:
 
         self._check_raw_lines(lines, opsys_lines, diagnostics)
 
-        for node in _iter_nodes(doc.preamble):
+        for node in iter_block_nodes(doc.preamble):
             self._check_raw_statement(node, diagnostics)
 
         block_has_backward_loop: Dict[int, bool] = {}
@@ -752,16 +742,16 @@ class MacroLinter:
             self._check_macro_header(block, diagnostics)
             block_has_backward_loop[idx] = self._check_labels_in_block(block, diagnostics)
             self._check_uninitialized_vars_in_block(block, diagnostics)
-            for node in _iter_nodes(block.leading_nodes):
+            for node in iter_block_nodes(block.leading_nodes):
                 self._check_raw_statement(node, diagnostics)
-            for node in _iter_nodes(block.statements):
+            for node in iter_block_nodes(block.statements):
                 self._check_raw_statement(node, diagnostics)
                 if isinstance(node, InpfilBlock):
                     self._check_inpfil_block(node, diagnostics, suppressed_cascade_lines, lines)
                 if isinstance(node, _PROCESS_NODE_TYPES):
                     self._check_process_schema(node, diagnostics)
 
-        for node in _iter_nodes(doc.epilogue):
+        for node in iter_block_nodes(doc.epilogue):
             self._check_raw_statement(node, diagnostics)
 
         for d in doc.diagnostics:

@@ -89,6 +89,22 @@ class TestMacroConverterSlice1(unittest.TestCase):
         doc_res = parse_macro(mac).to_python()
         self.assertEqual(doc_res.code, res.code)
 
+        # MacroBuilder -> MacroParser -> MacroLinter -> MacroConverter retrieval round-trip
+        from dmstudio.macro import MacroBuilder, lint_macro
+
+        mb = MacroBuilder('ret_rt', description='Retrieval round-trip', locdboff=False)
+        mb.cmd.copy(in_i='t_mod1', out_o='t_c_0_3', retrieval='AU >= 0.3')
+        mac_rt = mb.render()
+        self.assertIn('!COPY &IN(t_mod1),&OUT(t_c_0_3),{AU >= 0.3}', mac_rt)
+        self.assertEqual(lint_macro(mac_rt).error_count, 0)
+        doc_rt = parse_macro(mac_rt)
+        proc_rt = doc_rt.macros[0].statements[0]
+        self.assertEqual(proc_rt.retrieval, 'AU >= 0.3')
+        self.assertEqual(proc_rt.positional_args, [])
+        conv_rt = doc_rt.to_python(strict=True)
+        ast.parse(conv_rt.code)
+        self.assertIn("retrieval='AU >= 0.3'", conv_rt.code)
+
         # Save to disk
         tmp = tempfile.mkdtemp()
         try:
@@ -198,7 +214,7 @@ class TestMacroConverterSlice3(unittest.TestCase):
             "!START driver\n"
             "!RUN helper\n"
             "!RUN nonexistent_external_sub\n"
-            "!XRUN C:\\nonexistent\\other_lib.mac,sub_task\n"
+            "!XRUN other_lib.mac,sub_task\n"
             "!END\n\n"
             "!START helper\n"
             "!COPY &IN(t_a),&OUT(t_b)\n"
@@ -247,7 +263,7 @@ class TestMacroConverterSlice3(unittest.TestCase):
             "0 Cutoffs\n"
             "!INTEXT &OUT(t_pts)\n"
             "!DIR &OUT(t_list),t_?\n"
-            "!LABEL: ERR_H\n"
+            "!ERR_H:\n"
             "!END\n"
         )
         res = macro_to_python(mac)

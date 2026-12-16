@@ -24,7 +24,7 @@ Usage (standalone):
 import json
 import sys
 import os
-from typing import List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 # Add project root to path so dmstudio package is importable when run directly
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -43,15 +43,12 @@ from dmstudio.macro import (
     MacroBuilder,
     assess_workflow_mode as _assess_workflow_mode,
     lint_macro as _lint_macro,
-    lint_macro_file as _lint_macro_file,
-    macro_file_to_notebook as _macro_file_to_notebook,
-    macro_file_to_python as _macro_file_to_python,
     macro_to_notebook as _macro_to_notebook,
     macro_to_python as _macro_to_python,
     parse_macro as _parse_macro,
-    parse_macro_file as _parse_macro_file,
     run_and_diagnose_macro as _run_macro,
 )
+from dmstudio.macro.parser import resolve_macro_source
 from dmstudio.notebook_builder import NotebookBuilder
 from dmstudio.notebook_runner import run_and_diagnose_notebook as _run_nb
 from dmstudio.output_capture import CommandLogCapture
@@ -189,7 +186,7 @@ def create_jupyter_workflow(notebook_name: str, steps: list) -> str:
         path = nb.save()
         return json.dumps({
             'notebook_path': path,
-            'cell_count': len(nb._cells),
+            'cell_count': nb.cell_count,
             'execute_command': 'jupyter nbconvert --to notebook --execute --inplace "{}"'.format(path),
         }, indent=2)
     except Exception as e:
@@ -304,25 +301,115 @@ def assess_workflow_mode(
 # Tool: parse_macro
 # ---------------------------------------------------------------------------
 
-def _validate_macro_input(file_path: str, macro_text: str):
-    '''Validate mutually exclusive file_path / macro_text input. Returns (has_file, error_json_or_none).'''
-    has_file = bool(isinstance(file_path, str) and file_path.strip())
-    has_text = bool(isinstance(macro_text, str) and macro_text.strip())
+def _load_macro_input_json(
+    file_path: str,
+    macro_text: str,
+) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+    '''Validate mutually exclusive file_path / macro_text and return (source_text, abs_path, err_json).'''
+    try:
+        source_text, abs_path = resolve_macro_source(file_path=file_path, macro_text=macro_text)
+        return source_text, abs_path, None
+    except FileNotFoundError as e:
+        return None, None, json.dumps({'error': str(e), 'file_path': file_path}, indent=2)
+    except ValueError as e:
+        return None, None, json.dumps({'error': str(e)}, indent=2)
 
-    if has_file and has_text:
-        return False, json.dumps({
-            'error': 'Provide either file_path or macro_text, not both.',
-        }, indent=2)
-    if not has_file and not has_text:
-        return False, json.dumps({
-            'error': 'Provide exactly one of file_path or macro_text.',
-        }, indent=2)
-    if has_file and not os.path.isfile(file_path):
-        return False, json.dumps({
-            'error': f'Macro file not found: {file_path}',
-            'file_path': file_path,
-        }, indent=2)
-    return has_file, None
+
+def _resolve_step_type(step: Dict[str, Any]) -> str:
+    step_type = str(step.get('type', '')).strip().lower()
+    if not step_type and (step.get('command_name') or step.get('command') or step.get('name')):
+        return 'command'
+    return step_type
+
+
+def _handle_field_read_step(mb: MacroBuilder, step: Dict[str, Any]) -> None:
+    kw: Dict[str, Any] = {}
+    if 'exists_var' in step:
+        kw['exists_var'] = step['exists_var']
+    if 'recs_var' in step:
+        kw['recs_var'] = step['recs_var']
+    mb.field_read(step['filename'], step['record'], step['fields'], **kw)
+
+
+def _handle_if_step(mb: MacroBuilder, step: Dict[str, Any]) -> None:
+    then_steps = step.get('then_steps', step.get('steps', []))
+    with mb.if_(step['condition']):
+        _apply_macro_steps(mb, then_steps)
+    for branch in step.get('elseif_branches', []):
+        with mb.elseif_(branch['condition']):
+            _apply_macro_steps(mb, branch.get('steps', []))
+    else_steps = step.get('else_steps')
+    if else_steps:
+        with mb.else_():
+            _apply_macro_steps(mb, else_steps)
+
+
+def _make_stdin_step_handler(step_type: str) -> Callable[[MacroBuilder, Dict[str, Any]], None]:
+    def _handler(mb: MacroBuilder, step: Dict[str, Any]) -> None:
+        args = dict(step.get('args') or {})
+        for k, v in step.items():
+            if k not in ('type', 'args'):
+                args.setdefault(k, v)
+        try:
+            getattr(mb, step_type)(**args)
+        except (ValueError, TypeError):
+            mb.process(
+                step_type,
+                stdin_lines=args.pop('stdin_lines', None),
+                **{k: v for k, v in args.items() if k.endswith(('_i', '_o', '_f', '_p'))},
+            )
+    return _handler
+
+
+def _handle_command_or_process_step(mb: MacroBuilder, step: Dict[str, Any], *, try_cmd_proxy: bool) -> None:
+    cmd_name = step.get('command_name') or step.get('command') or step.get('name')
+    if not cmd_name:
+        raise ValueError("Command/process step requires 'command_name' or 'name'.")
+    args = dict(step.get('args') or {})
+    positional = step.get('positional') or []
+    stdin_lines = step.get('stdin_lines')
+    if try_cmd_proxy and stdin_lines is None and not positional:
+        proxy_args = dict(args)
+        if step.get('retrieval') is not None:
+            proxy_args.setdefault('retrieval', step['retrieval'])
+        try:
+            getattr(mb.cmd, str(cmd_name))(**proxy_args)
+            return
+        except (AttributeError, ValueError, TypeError):
+            pass
+    mb.process(
+        str(cmd_name),
+        *positional,
+        params=step.get('params'),
+        stdin_lines=stdin_lines,
+        arguments=step.get('arguments'),
+        retrieval=step.get('retrieval'),
+        **args,
+    )
+
+
+_STEP_HANDLERS: Dict[str, Callable[[MacroBuilder, Dict[str, Any]], None]] = {
+    'comment': lambda mb, s: mb.comment(str(s.get('text', s.get('content', ''))), style=s.get('style')),
+    'blank': lambda mb, s: mb.blank(),
+    'let': lambda mb, s: mb.let(s['name'], s['value'], quote=s.get('quote')),
+    'echo': lambda mb, s: mb.echo(s.get('message', s.get('text', s.get('content', '')))),
+    'label': lambda mb, s: mb.label(s['name'], comment=s.get('comment', '')),
+    'goto': lambda mb, s: mb.goto(s.get('label', s.get('target', ''))),
+    'if_goto': lambda mb, s: mb.if_goto(s['condition'], s.get('label', s.get('target', ''))),
+    'gosub': lambda mb, s: mb.gosub(s.get('label', s.get('target', ''))),
+    'return': lambda mb, s: mb.return_(),
+    'onerr_goto': lambda mb, s: mb.onerr_goto(s.get('label', s.get('target', ''))),
+    'file_check': lambda mb, s: mb.file_check(s['exists_var'], s['filename'], recs_var=s.get('recs_var')),
+    'field_read': _handle_field_read_step,
+    'if': _handle_if_step,
+    'command': lambda mb, s: _handle_command_or_process_step(mb, s, try_cmd_proxy=True),
+    'process': lambda mb, s: _handle_command_or_process_step(mb, s, try_cmd_proxy=False),
+    'raw': lambda mb, s: mb.raw(s.get('lines', s.get('content', s.get('text', '')))),
+    **{
+        stype: _make_stdin_step_handler(stype)
+        for stype in ('extra', 'inpfil', 'protom', 'output', 'picrec', 'opsys')
+    },
+}
 
 
 def _apply_macro_steps(mb: MacroBuilder, steps: list) -> None:
@@ -330,92 +417,54 @@ def _apply_macro_steps(mb: MacroBuilder, steps: list) -> None:
     for step in steps:
         if not isinstance(step, dict):
             raise ValueError(f'Each step must be a dict, got {type(step).__name__}.')
-        step_type = str(step.get('type', '')).strip().lower()
-        cmd_name = step.get('command_name') or step.get('command') or step.get('name')
-
-        if not step_type and cmd_name:
-            step_type = 'command'
-
-        if step_type == 'comment':
-            text = step.get('text', step.get('content', ''))
-            mb.comment(str(text), style=step.get('style'))
-        elif step_type == 'blank':
-            mb.blank()
-        elif step_type == 'let':
-            mb.let(step['name'], step['value'], quote=step.get('quote'))
-        elif step_type == 'echo':
-            mb.echo(step.get('message', step.get('text', step.get('content', ''))))
-        elif step_type == 'label':
-            mb.label(step['name'], comment=step.get('comment', ''))
-        elif step_type == 'goto':
-            mb.goto(step.get('label', step.get('target', '')))
-        elif step_type == 'if_goto':
-            mb.if_goto(step['condition'], step.get('label', step.get('target', '')))
-        elif step_type == 'gosub':
-            mb.gosub(step.get('label', step.get('target', '')))
-        elif step_type == 'return':
-            mb.return_()
-        elif step_type == 'onerr_goto':
-            mb.onerr_goto(step.get('label', step.get('target', '')))
-        elif step_type == 'file_check':
-            mb.file_check(step['exists_var'], step['filename'], recs_var=step.get('recs_var'))
-        elif step_type == 'field_read':
-            kw = {}
-            if 'exists_var' in step:
-                kw['exists_var'] = step['exists_var']
-            if 'recs_var' in step:
-                kw['recs_var'] = step['recs_var']
-            mb.field_read(step['filename'], step['record'], step['fields'], **kw)
-        elif step_type == 'if':
-            then_steps = step.get('then_steps', step.get('steps', []))
-            with mb.if_(step['condition']):
-                _apply_macro_steps(mb, then_steps)
-            for branch in step.get('elseif_branches', []):
-                with mb.elseif_(branch['condition']):
-                    _apply_macro_steps(mb, branch.get('steps', []))
-            else_steps = step.get('else_steps')
-            if else_steps:
-                with mb.else_():
-                    _apply_macro_steps(mb, else_steps)
-        elif step_type in ('extra', 'inpfil', 'protom', 'output', 'picrec', 'opsys'):
-            args = dict(step.get('args') or {})
-            for k, v in step.items():
-                if k not in ('type', 'args'):
-                    args.setdefault(k, v)
-            try:
-                getattr(mb, step_type)(**args)
-            except (ValueError, TypeError):
-                mb.process(
-                    step_type,
-                    stdin_lines=args.pop('stdin_lines', None),
-                    **{k: v for k, v in args.items() if k.endswith(('_i', '_o', '_f', '_p'))},
-                )
-        elif step_type in ('command', 'process'):
-            if not cmd_name:
-                raise ValueError("Command/process step requires 'command_name' or 'name'.")
-            args = dict(step.get('args') or {})
-            positional = step.get('positional') or []
-            stdin_lines = step.get('stdin_lines')
-            if step_type == 'command' and stdin_lines is None and not positional:
-                try:
-                    getattr(mb.cmd, str(cmd_name))(**args)
-                    continue
-                except (AttributeError, ValueError, TypeError):
-                    pass
-            mb.process(
-                str(cmd_name),
-                *positional,
-                params=step.get('params'),
-                stdin_lines=stdin_lines,
-                arguments=step.get('arguments'),
-                retrieval=step.get('retrieval'),
-                **args,
-            )
-        elif step_type == 'raw':
-            lines = step.get('lines', step.get('content', step.get('text', '')))
-            mb.raw(lines)
-        else:
+        step_type = _resolve_step_type(step)
+        handler = _STEP_HANDLERS.get(step_type)
+        if handler is None:
             raise ValueError(f'Unsupported macro step type: {step_type!r}')
+        handler(mb, step)
+
+
+def _render_macro_steps_fallback(
+    steps: list,
+    indent_depth: int = 0,
+    indent: int = 2,
+) -> List[str]:
+    '''
+    Recursive fallback renderer used when strict MacroBuilder invariants fail
+    (e.g. >8-char macro_name, <Tab>, or >256-char line inside raw/if blocks)
+    so build_macro() preserves offending lines for lint_report reporting.
+    '''
+    prefix = ' ' * (indent * indent_depth)
+    out: List[str] = []
+    for st in steps:
+        if not isinstance(st, dict):
+            raise ValueError(f'Each step must be a dict, got {type(st).__name__}.')
+        stype = _resolve_step_type(st)
+        if stype == 'raw':
+            raw_val = st.get('lines', st.get('content', st.get('text', '')))
+            raw_lines = raw_val.splitlines() if isinstance(raw_val, str) else [str(x) for x in raw_val]
+            for ln in raw_lines:
+                out.append(f'{prefix}{ln}' if ln else '')
+        elif stype == 'if':
+            cond = str(st['condition']).strip()
+            out.append(f'{prefix}!IF {cond}, THEN')
+            then_steps = st.get('then_steps', st.get('steps', []))
+            out.extend(_render_macro_steps_fallback(then_steps, indent_depth + 1, indent))
+            for branch in st.get('elseif_branches', []):
+                b_cond = str(branch['condition']).strip()
+                out.append(f'{prefix}!ELSEIF {b_cond}, THEN')
+                out.extend(_render_macro_steps_fallback(branch.get('steps', []), indent_depth + 1, indent))
+            else_steps = st.get('else_steps')
+            if else_steps:
+                out.append(f'{prefix}!ELSE')
+                out.extend(_render_macro_steps_fallback(else_steps, indent_depth + 1, indent))
+            out.append(f'{prefix}!ENDIF')
+        else:
+            sub = MacroBuilder('TMP_LINT', locdboff=False, indent=indent)
+            _apply_macro_steps(sub, [st])
+            for ln in sub.lines:
+                out.append(f'{prefix}{ln}' if ln else '')
+    return out
 
 
 @mcp.tool()
@@ -434,12 +483,12 @@ def parse_macro(file_path: str = '', macro_text: str = '') -> str:
         JSON representation of MacroDocument (preamble, macros, epilogue,
         diagnostics), or a JSON object with an 'error' key on invalid input.
     '''
-    has_file, err_json = _validate_macro_input(file_path, macro_text)
+    source_text, abs_path, err_json = _load_macro_input_json(file_path, macro_text)
     if err_json is not None:
         return err_json
 
     try:
-        doc = _parse_macro_file(file_path) if has_file else _parse_macro(macro_text)
+        doc = _parse_macro(source_text, source_path=abs_path)
         return json.dumps(doc.to_dict(), indent=2)
     except Exception as e:
         return json.dumps({'error': str(e)}, indent=2)
@@ -466,12 +515,12 @@ def lint_macro(file_path: str = '', macro_text: str = '') -> str:
         'info_count', 'source_path', 'line_count', 'macro_names', and
         'diagnostics', or an 'error' key on invalid input.
     '''
-    has_file, err_json = _validate_macro_input(file_path, macro_text)
+    source_text, abs_path, err_json = _load_macro_input_json(file_path, macro_text)
     if err_json is not None:
         return err_json
 
     try:
-        report = _lint_macro_file(file_path) if has_file else _lint_macro(macro_text)
+        report = _lint_macro(source_text, source_path=abs_path)
         return json.dumps(report.to_dict(), indent=2)
     except Exception as e:
         return json.dumps({'error': str(e)}, indent=2)
@@ -517,17 +566,9 @@ def build_macro(
             _apply_macro_steps(mb, steps)
             macro_text = mb.render()
         except ValueError:
-            # Fallback assembly when macro_name > 8 chars or raw step violates hard line/tab limits
-            # so build_macro still returns a structured lint_report and strict_lint write gate.
-            body_lines: List[str] = []
-            for st in steps:
-                if isinstance(st, dict) and str(st.get('type', '')).lower() == 'raw':
-                    raw_val = st.get('lines', st.get('content', st.get('text', '')))
-                    body_lines.extend(raw_val.splitlines() if isinstance(raw_val, str) else [str(x) for x in raw_val])
-                else:
-                    sub = MacroBuilder('TMP_LINT', locdboff=False)
-                    _apply_macro_steps(sub, [st])
-                    body_lines.extend(sub._lines)
+            # Fallback assembly when macro_name > 8 chars or a (possibly nested) step violates
+            # hard line/tab limits so build_macro still returns lint_report + strict_lint gate.
+            body_lines = _render_macro_steps_fallback(steps)
             header = f'!START {macro_name}'
             rendered = [header]
             if locdboff:
@@ -620,7 +661,7 @@ def convert_macro(
         JSON object with 'target', 'saved', 'output_path', 'code_or_summary',
         'warnings', and 'stats', or {'error': ...} on invalid input/failure.
     '''
-    has_file, err_json = _validate_macro_input(file_path, macro_text)
+    source_text, abs_path, err_json = _load_macro_input_json(file_path, macro_text)
     if err_json is not None:
         return err_json
 
@@ -635,27 +676,20 @@ def convert_macro(
 
     try:
         if norm_target == 'python':
-            res = (
-                _macro_file_to_python(file_path, macro_name=resolved_macro_name, strict=strict)
-                if has_file
-                else _macro_to_python(macro_text, macro_name=resolved_macro_name, strict=strict)
+            res = _macro_to_python(
+                source_text,
+                macro_name=resolved_macro_name,
+                strict=strict,
+                source_path=abs_path,
             )
             code_or_summary = res.code or ''
         else:
-            res = (
-                _macro_file_to_notebook(
-                    file_path,
-                    macro_name=resolved_macro_name,
-                    strict=strict,
-                    output_path=resolved_out,
-                )
-                if has_file
-                else _macro_to_notebook(
-                    macro_text,
-                    macro_name=resolved_macro_name,
-                    strict=strict,
-                    output_path=resolved_out,
-                )
+            res = _macro_to_notebook(
+                source_text,
+                macro_name=resolved_macro_name,
+                strict=strict,
+                output_path=resolved_out,
+                source_path=abs_path,
             )
             nb_cells = res.notebook.get('cells', []) if res.notebook else []
             md_count = sum(1 for c in nb_cells if c.get('cell_type') == 'markdown')

@@ -84,6 +84,8 @@ MAC_HARD_LIMITS: Dict[str, Any] = {
 }
 
 INTERACTIVE_MAC_DIRECTIVES = ('!SCREEN', '!PROMPT')
+FORBIDDEN_MACRO_NAME_PREFIXES = ('@', '&', '*', '!')
+FORBIDDEN_MACRO_NAME_CHARS = frozenset(" \t\r\n=><',")
 
 HARD_OFFLINE_TRIGGERS: List[Dict[str, Any]] = [
     {

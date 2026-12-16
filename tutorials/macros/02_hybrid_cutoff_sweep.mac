@@ -5,31 +5,31 @@
 !LET $MOD_IN#=t_mod1
 
 # Cutoff >= 0.3 g/t AU
-!COPY &IN($MOD_IN#),&OUT(t_c_0_3),AU >= 0.3
+!COPY &IN($MOD_IN#),&OUT(t_c_0_3),{AU >= 0.3}
 !STATS &IN(t_c_0_3),&OUT(t_s_0_3),*F1(AU),*F2(CU),*F3(DENSITY),@PRINT=0
 !OUTPUT &IN(t_s_0_3),@CSV=1.0,@NODD=0.0
 t_cut_0_3.csv
 
 # Cutoff >= 0.5 g/t AU
-!COPY &IN($MOD_IN#),&OUT(t_c_0_5),AU >= 0.5
+!COPY &IN($MOD_IN#),&OUT(t_c_0_5),{AU >= 0.5}
 !STATS &IN(t_c_0_5),&OUT(t_s_0_5),*F1(AU),*F2(CU),*F3(DENSITY),@PRINT=0
 !OUTPUT &IN(t_s_0_5),@CSV=1.0,@NODD=0.0
 t_cut_0_5.csv
 
 # Cutoff >= 0.8 g/t AU
-!COPY &IN($MOD_IN#),&OUT(t_c_0_8),AU >= 0.8
+!COPY &IN($MOD_IN#),&OUT(t_c_0_8),{AU >= 0.8}
 !STATS &IN(t_c_0_8),&OUT(t_s_0_8),*F1(AU),*F2(CU),*F3(DENSITY),@PRINT=0
 !OUTPUT &IN(t_s_0_8),@CSV=1.0,@NODD=0.0
 t_cut_0_8.csv
 
 # Cutoff >= 1.0 g/t AU
-!COPY &IN($MOD_IN#),&OUT(t_c_1_0),AU >= 1.0
+!COPY &IN($MOD_IN#),&OUT(t_c_1_0),{AU >= 1.0}
 !STATS &IN(t_c_1_0),&OUT(t_s_1_0),*F1(AU),*F2(CU),*F3(DENSITY),@PRINT=0
 !OUTPUT &IN(t_s_1_0),@CSV=1.0,@NODD=0.0
 t_cut_1_0.csv
 
 # Cutoff >= 1.5 g/t AU
-!COPY &IN($MOD_IN#),&OUT(t_c_1_5),AU >= 1.5
+!COPY &IN($MOD_IN#),&OUT(t_c_1_5),{AU >= 1.5}
 !STATS &IN(t_c_1_5),&OUT(t_s_1_5),*F1(AU),*F2(CU),*F3(DENSITY),@PRINT=0
 !OUTPUT &IN(t_s_1_5),@CSV=1.0,@NODD=0.0
 t_cut_1_5.csv

@@ -9,7 +9,7 @@ Zero COM, NotebookBuilder, or codegen dependencies.
 '''
 
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 
 @dataclass
@@ -21,6 +21,10 @@ class ParseDiagnostic:
     line: int
     message: str
     hint: str = ''
+
+    def iter_nodes(self) -> 'Iterator[MacroNode]':
+        '''Yield all IR nodes in this macro block, descending into IfBlock branches.'''
+        return iter_block_nodes(self.statements)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -41,6 +45,10 @@ class MacroNode:
 
     def to_lines(self) -> List[str]:
         return list(self.raw_lines)
+
+    def iter_nodes(self) -> 'Iterator[MacroNode]':
+        '''Yield all IR nodes in this macro block, descending into IfBlock branches.'''
+        return iter_block_nodes(self.statements)
 
     def to_dict(self) -> Dict[str, Any]:
         data = asdict(self)
@@ -134,6 +142,10 @@ class ElseIfBranch:
     line_end: int = 0
     raw_lines: List[str] = field(default_factory=list)
 
+    def iter_nodes(self) -> 'Iterator[MacroNode]':
+        '''Yield all IR nodes in this macro block, descending into IfBlock branches.'''
+        return iter_block_nodes(self.statements)
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             'condition': self.condition,
@@ -157,6 +169,10 @@ class IfBlock(MacroNode):
     else_line: Optional[int] = None
     endif_line: Optional[int] = None
     closed: bool = True
+
+    def iter_nodes(self) -> 'Iterator[MacroNode]':
+        '''Yield all IR nodes in this macro block, descending into IfBlock branches.'''
+        return iter_block_nodes(self.statements)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -185,6 +201,10 @@ class FileDirective(MacroNode):
     records_var: Optional[str] = None
     assignments: List[Tuple[str, str]] = field(default_factory=list)
 
+    def iter_nodes(self) -> 'Iterator[MacroNode]':
+        '''Yield all IR nodes in this macro block, descending into IfBlock branches.'''
+        return iter_block_nodes(self.statements)
+
     def to_dict(self) -> Dict[str, Any]:
         data = super().to_dict()
         data['assignments'] = [list(pair) for pair in self.assignments]
@@ -201,6 +221,10 @@ class FieldDirective(MacroNode):
     record_expr: Optional[str] = None
     field_mappings: List[Tuple[str, str]] = field(default_factory=list)
     assignments: List[Tuple[str, str]] = field(default_factory=list)
+
+    def iter_nodes(self) -> 'Iterator[MacroNode]':
+        '''Yield all IR nodes in this macro block, descending into IfBlock branches.'''
+        return iter_block_nodes(self.statements)
 
     def to_dict(self) -> Dict[str, Any]:
         data = super().to_dict()
@@ -297,6 +321,10 @@ class MacroBlock:
             lines.append(self.end_raw_line)
         return lines
 
+    def iter_nodes(self) -> 'Iterator[MacroNode]':
+        '''Yield all IR nodes in this macro block, descending into IfBlock branches.'''
+        return iter_block_nodes(self.statements)
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             'name': self.name,
@@ -337,6 +365,10 @@ class MacroDocument:
     def to_text(self, newline: str = '\n') -> str:
         return newline.join(self.to_lines())
 
+    def iter_nodes(self) -> 'Iterator[MacroNode]':
+        '''Yield all IR nodes in this macro block, descending into IfBlock branches.'''
+        return iter_block_nodes(self.statements)
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             'source_path': self.source_path,
@@ -374,6 +406,17 @@ class MacroDocument:
             title=title,
             output_path=output_path,
         )
+
+
+def iter_block_nodes(nodes: Sequence[MacroNode]) -> Iterator[MacroNode]:
+    '''Yield all IR nodes in source order, descending into IfBlock branches.'''
+    for node in nodes:
+        yield node
+        if isinstance(node, IfBlock):
+            yield from iter_block_nodes(node.then_body)
+            for branch in node.elseif_branches:
+                yield from iter_block_nodes(branch.body)
+            yield from iter_block_nodes(node.else_body)
 
 
 NODE_TYPES = (

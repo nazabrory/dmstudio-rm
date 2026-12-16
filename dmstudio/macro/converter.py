@@ -503,17 +503,13 @@ def _translate_conditions(conditions: Sequence[str], fallback_condition: str, sc
     return ' and '.join(_translate_condition_clause(c, scope, needs) for c in clauses)
 
 
-def _convert_extra_block_python(node: ExtraBlock, ctx: _ConverterContext, scope: _VarScope, indent: str) -> List[str]:
-    if not node.terminated:
-        ctx.add_warning(
-            code='UNTERMINATED_EXTRA_BLOCK',
-            line=node.line_start,
-            node_type=node.node_type,
-            message='!EXTRA block is missing its terminating GO line.',
-            hint="Verify the generated expression list is complete and add 'GO' in the source .mac.",
-        )
-
-    schema = command_registry.get_command_schema('extra')
+def _inline_block_kwargs(
+    node: Any,
+    cmd_name: str,
+    scope: _VarScope,
+) -> List[Tuple[str, str]]:
+    '''Map an inline process block (!EXTRA, !PROTOM, !INPFIL) to wrapper kwargs.'''
+    schema = command_registry.get_command_schema(cmd_name)
     proc_stub = ProcessCall(
         line_start=node.line_start,
         line_end=node.line_end,
@@ -524,6 +520,20 @@ def _convert_extra_block_python(node: ExtraBlock, ctx: _ConverterContext, scope:
         arguments=node.arguments,
     )
     kwargs_pairs, _ = _build_process_kwargs(proc_stub, schema, scope)
+    return kwargs_pairs
+
+
+def _convert_extra_block_python(node: ExtraBlock, ctx: _ConverterContext, scope: _VarScope, indent: str) -> List[str]:
+    if not node.terminated:
+        ctx.add_warning(
+            code='UNTERMINATED_EXTRA_BLOCK',
+            line=node.line_start,
+            node_type=node.node_type,
+            message='!EXTRA block is missing its terminating GO line.',
+            hint="Verify the generated expression list is complete and add 'GO' in the source .mac.",
+        )
+
+    kwargs_pairs = _inline_block_kwargs(node, 'extra', scope)
 
     expr_items: List[str] = []
     for raw_expr in node.expressions:
@@ -557,17 +567,7 @@ def _convert_protom_block_python(node: ProtomBlock, ctx: _ConverterContext, scop
             hint='Verify mined/subcells/origin/cell_size/cell_count prompt values.',
         )
 
-    schema = command_registry.get_command_schema('protom')
-    proc_stub = ProcessCall(
-        line_start=node.line_start,
-        line_end=node.line_end,
-        files=node.files,
-        fields=node.fields,
-        params=node.params,
-        positional_args=node.positional_args,
-        arguments=node.arguments,
-    )
-    kwargs_pairs, _ = _build_process_kwargs(proc_stub, schema, scope)
+    kwargs_pairs = _inline_block_kwargs(node, 'protom', scope)
     if node.responses:
         quoted_responses = ' '.join(f"'{r}'" for r in node.responses)
         if _VAR_TOKEN_RE.search(quoted_responses):
@@ -657,17 +657,7 @@ def _convert_inpfil_block_python(node: InpfilBlock, ctx: _ConverterContext, scop
             return lines
 
     # Fallback to files.inpfil(...) wrapper
-    schema = command_registry.get_command_schema('inpfil')
-    proc_stub = ProcessCall(
-        line_start=node.line_start,
-        line_end=node.line_end,
-        files=node.files,
-        fields=node.fields,
-        params=node.params,
-        positional_args=node.positional_args,
-        arguments=node.arguments,
-    )
-    kwargs_pairs, _ = _build_process_kwargs(proc_stub, schema, scope)
+    kwargs_pairs = _inline_block_kwargs(node, 'inpfil', scope)
     arg_tokens: List[str] = []
     if has_sysfile:
         arg_tokens.append(f"'{node.sysfile_line.strip()}'")
@@ -1067,6 +1057,19 @@ def _convert_outside_nodes_python(
     return out
 
 
+def _build_import_lines(needs: Set[str]) -> List[str]:
+    '''Build required import lines for converted Python scripts and notebooks.'''
+    lines: List[str] = []
+    if 'math' in needs:
+        lines.append('import math')
+    if 'pandas' in needs:
+        lines.append('import pandas as pd')
+    lines.append('from dmstudio import dmcommands, dmfiles')
+    if 'special' in needs:
+        lines.append('from dmstudio import special')
+    return lines
+
+
 def _render_python_script(ctx: _ConverterContext) -> str:
     body_sections: List[List[str]] = []
 
@@ -1106,16 +1109,10 @@ def _render_python_script(ctx: _ConverterContext) -> str:
         'Auto-generated Python COM workflow converted from classic Datamine .mac.',
         "'''",
         '',
+        *_build_import_lines(ctx.needs),
+        '',
+        '',
     ]
-    if 'math' in ctx.needs:
-        header_lines.append('import math')
-    if 'pandas' in ctx.needs:
-        header_lines.append('import pandas as pd')
-    header_lines.append('from dmstudio import dmcommands, dmfiles')
-    if 'special' in ctx.needs:
-        header_lines.append('from dmstudio import special')
-    header_lines.append('')
-    header_lines.append('')
 
     out_lines: List[str] = list(header_lines)
     if preamble_lines:
@@ -1374,7 +1371,7 @@ def document_to_notebook(
     output_path: Optional[str] = None,
 ) -> ConversionResult:
     '''Convert a parsed MacroDocument into a NotebookBuilder Jupyter notebook ConversionResult.'''
-    from dmstudio.notebook_builder import NotebookBuilder, _split_lines
+    from dmstudio.notebook_builder import NotebookBuilder
 
     selected = _select_blocks(doc, macro_name)
     ctx = _ConverterContext(doc=doc, selected_blocks=selected, strict=strict)
@@ -1392,8 +1389,12 @@ def document_to_notebook(
             resolved_title = 'Converted Datamine Macro Workflow'
 
     nb = NotebookBuilder(output_path or 'workflow.ipynb', title=resolved_title)
-    init_cell_idx = len(nb._cells)
-    nb.add_code('# Datamine COM session initialization (populated after conversion)')
+    init_cell_idx = nb.cell_count
+    nb.add_code(
+        "cmd = dmcommands.init(version='StudioRM')\n"
+        "files = dmfiles.init(version='StudioRM')\n"
+        "oScript = getattr(cmd, 'oScript', None)"
+    )
 
     if macro_name is None and doc.preamble:
         _emit_outside_nodes_notebook(doc.preamble, ctx, nb)
@@ -1419,19 +1420,14 @@ def document_to_notebook(
     if macro_name is None and doc.epilogue:
         _emit_outside_nodes_notebook(doc.epilogue, ctx, nb)
 
-    init_lines: List[str] = ['# Connect to active Datamine Studio RM COM session']
-    if 'math' in ctx.needs:
-        init_lines.append('import math')
-    if 'pandas' in ctx.needs:
-        init_lines.append('import pandas as pd')
-    init_lines.append('from dmstudio import dmcommands, dmfiles')
-    if 'special' in ctx.needs:
-        init_lines.append('from dmstudio import special')
-    init_lines.append('')
-    init_lines.append("cmd = dmcommands.init(version='StudioRM')")
-    init_lines.append("files = dmfiles.init(version='StudioRM')")
-    init_lines.append("oScript = getattr(cmd, 'oScript', None)")
-    nb._cells[init_cell_idx]['source'] = _split_lines('\n'.join(init_lines))
+    nb.prepend_code_lines(
+        init_cell_idx,
+        [
+            '# Connect to active Datamine Studio RM COM session',
+            *_build_import_lines(ctx.needs),
+            '',
+        ],
+    )
 
     ctx.stats['warnings_count'] = len(ctx.warnings)
     if strict and ctx.warnings:
@@ -1449,6 +1445,7 @@ def macro_to_notebook(
     output_path: Optional[str] = None,
     source_path: Optional[str] = None,
 ) -> ConversionResult:
+    '''Parse classic Datamine .mac text and convert it to a Jupyter notebook.'''
     doc = parse_macro(text, source_path=source_path)
     return document_to_notebook(
         doc,
@@ -1467,6 +1464,7 @@ def macro_file_to_notebook(
     output_path: Optional[str] = None,
     encoding: str = 'utf-8',
 ) -> ConversionResult:
+    '''Read, parse, and convert a classic .mac file to a Jupyter notebook.'''
     doc = parse_macro_file(path, encoding=encoding)
     return document_to_notebook(
         doc,

@@ -8,6 +8,7 @@ line-anchored MacroDocument intermediate representation.
 Zero COM, NotebookBuilder, or codegen dependencies.
 '''
 
+import os
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -1324,6 +1325,36 @@ class MacroParser:
         with open(path, 'r', encoding=encoding, errors='replace') as f:
             text = f.read()
         return self.parse(text, source_path=path)
+
+
+def resolve_macro_source(
+    file_path: Optional[str] = None,
+    macro_text: Optional[str] = None,
+    encoding: str = 'utf-8',
+) -> Tuple[str, Optional[str]]:
+    '''
+    Validate mutually exclusive file_path / macro_text inputs and return
+    (source_text, abs_source_path_or_none).
+
+    Raises ValueError when neither or both inputs are provided, and
+    FileNotFoundError when file_path does not exist on disk.
+    '''
+    has_file = bool(isinstance(file_path, str) and file_path.strip())
+    has_text = bool(isinstance(macro_text, str) and macro_text.strip())
+
+    if has_file and has_text:
+        raise ValueError('Provide either file_path or macro_text, not both.')
+    if not has_file and not has_text:
+        raise ValueError('Provide exactly one of file_path or macro_text.')
+
+    if has_file:
+        abs_path = os.path.abspath(file_path.strip())
+        if not os.path.isfile(abs_path):
+            raise FileNotFoundError(f'Macro file not found: {file_path}')
+        with open(abs_path, 'r', encoding=encoding, errors='replace') as fh:
+            return fh.read(), abs_path
+
+    return macro_text, None  # type: ignore[return-value]
 
 
 def parse_macro(text: str, source_path: Optional[str] = None) -> MacroDocument:

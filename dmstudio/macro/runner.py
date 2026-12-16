@@ -20,14 +20,15 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 import uuid
 
+from dmstudio.macro.capabilities import MAC_HARD_LIMITS
 from dmstudio.macro.linter import lint_macro
-from dmstudio.macro.model import IfBlock, MacroBlock, MacroNode, RawStatement
-from dmstudio.macro.parser import parse_macro
+from dmstudio.macro.model import MacroBlock, RawStatement, iter_block_nodes
+from dmstudio.macro.parser import parse_macro, resolve_macro_source
 from dmstudio.output_capture import CommandLogCapture, classify_log_delta
 
 JSON_START_SENTINEL = '===DMSTUDIO_MACRO_RUNNER_JSON_START==='
 JSON_END_SENTINEL = '===DMSTUDIO_MACRO_RUNNER_JSON_END==='
-SYSFILE_MAX_CHARS = 56
+SYSFILE_MAX_CHARS = MAC_HARD_LIMITS['sysfile_path_max_chars']
 VALID_MODES = ('both', 'noxrun', 'xrun')
 
 
@@ -71,60 +72,33 @@ def _load_macro_source(
     start_time: float,
 ) -> Tuple[Optional[str], Optional[str], Optional[MacroRunResult]]:
     '''Validate mutually exclusive file_path / macro_text and load source text.'''
-    has_file = bool(isinstance(file_path, str) and file_path.strip())
-    has_text = bool(isinstance(macro_text, str) and macro_text.strip())
     name_hint = macro_name.strip() if isinstance(macro_name, str) else ''
-
-    if has_file and has_text:
+    try:
+        source_text, abs_path = resolve_macro_source(file_path=file_path, macro_text=macro_text)
+        return source_text, abs_path, None
+    except ValueError as exc:
         return None, None, MacroRunResult(
             success=False,
             stage='preflight',
             macro_name=name_hint,
             duration=time.monotonic() - start_time,
             error_type='INVALID_INPUT',
-            summary='Provide either file_path or macro_text, not both.',
+            summary=str(exc),
         )
-    if not has_file and not has_text:
+    except FileNotFoundError as exc:
         return None, None, MacroRunResult(
             success=False,
             stage='preflight',
             macro_name=name_hint,
             duration=time.monotonic() - start_time,
-            error_type='INVALID_INPUT',
-            summary='Provide exactly one of file_path or macro_text.',
+            error_type='FILE_NOT_FOUND',
+            summary=str(exc),
         )
-
-    if has_file:
-        abs_path = os.path.abspath(file_path.strip())
-        if not os.path.isfile(abs_path):
-            return None, None, MacroRunResult(
-                success=False,
-                stage='preflight',
-                macro_name=name_hint,
-                duration=time.monotonic() - start_time,
-                error_type='FILE_NOT_FOUND',
-                summary=f'Macro file not found: {file_path}',
-            )
-        with open(abs_path, 'r', encoding='utf-8', errors='replace') as fh:
-            return fh.read(), abs_path, None
-
-    return macro_text, None, None
-
-
-def _iter_block_nodes(nodes: List[MacroNode]):
-    '''Yield all AST nodes in a block, descending into IfBlock branches.'''
-    for node in nodes:
-        yield node
-        if isinstance(node, IfBlock):
-            yield from _iter_block_nodes(node.then_body)
-            for branch in node.elseif_branches:
-                yield from _iter_block_nodes(branch.body)
-            yield from _iter_block_nodes(node.else_body)
 
 
 def _has_nested_macro_call(block: MacroBlock) -> bool:
     '''Return True if block contains nested !RUN or !XRUN directives.'''
-    for node in _iter_block_nodes(block.statements):
+    for node in iter_block_nodes(block.statements):
         if isinstance(node, RawStatement):
             directive = (node.directive or '').strip().upper()
             if directive in ('!RUN', '!XRUN'):

@@ -13,12 +13,14 @@ from contextlib import contextmanager
 from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple, Union
 
 from dmstudio import command_registry
-from dmstudio.macro.capabilities import MAC_HARD_LIMITS
+from dmstudio.macro.capabilities import (
+    FORBIDDEN_MACRO_NAME_CHARS,
+    FORBIDDEN_MACRO_NAME_PREFIXES,
+    MAC_HARD_LIMITS,
+)
 from dmstudio.macro.linter import LintReport, _sequential_prefix_and_suffix, lint_macro
 
 
-_FORBIDDEN_MACRO_NAME_PREFIXES = ('@', '&', '*', '!')
-_FORBIDDEN_MACRO_NAME_CHARS = set(" \t\r\n=><',")
 _LINE_MAX_CHARS = MAC_HARD_LIMITS['line_max_chars']
 _MACRO_NAME_MAX_CHARS = MAC_HARD_LIMITS['macro_name_max_chars']
 _STDIN_HELPER_COMMANDS = frozenset({'extra', 'inpfil', 'protom', 'output', 'picrec', 'opsys'})
@@ -33,9 +35,9 @@ def _validate_macro_name(name: str) -> str:
             f'Macro name {name!r} exceeds Studio RM maximum of {_MACRO_NAME_MAX_CHARS} characters '
             f'(got {len(name)}).'
         )
-    if name[0] in _FORBIDDEN_MACRO_NAME_PREFIXES:
+    if name[0] in FORBIDDEN_MACRO_NAME_PREFIXES:
         raise ValueError(f'Macro name {name!r} cannot start with {name[0]!r}.')
-    bad_chars = [ch for ch in name if ch in _FORBIDDEN_MACRO_NAME_CHARS]
+    bad_chars = [ch for ch in name if ch in FORBIDDEN_MACRO_NAME_CHARS]
     if bad_chars:
         raise ValueError(f'Macro name {name!r} contains forbidden character(s): {bad_chars!r}.')
     return name
@@ -344,6 +346,20 @@ def _format_token(pname: str, value: Any) -> str:
     raise ValueError(f'Unsupported parameter naming convention {pname!r}: expected _i, _o, _f, or _p suffix.')
 
 
+def _format_retrieval_token(retrieval: Any) -> Optional[str]:
+    '''Format retrieval criteria as a Studio RM {criteria} token without double-bracing.'''
+    if retrieval is None or retrieval == 'optional':
+        return None
+    ret_str = str(retrieval).strip()
+    if not ret_str:
+        return None
+    if '\t' in ret_str or '\n' in ret_str or '\r' in ret_str:
+        raise ValueError('Retrieval criteria cannot contain tabs or newlines.')
+    if ret_str.startswith('{') and ret_str.endswith('}'):
+        return ret_str
+    return f'{{{ret_str}}}'
+
+
 def _schema_to_tokens(schema: Dict[str, Any], kwargs: Dict[str, Any]) -> List[str]:
     '''Convert command_registry schema + user kwargs into canonical .mac argument tokens.'''
     cmd_name = schema['name']
@@ -391,11 +407,9 @@ def _schema_to_tokens(schema: Dict[str, Any], kwargs: Dict[str, Any]) -> List[st
         if arg_str:
             tokens.append(arg_str)
 
-    retrieval = remaining.pop('retrieval', None)
-    if retrieval is not None and retrieval != 'optional':
-        ret_str = str(retrieval).strip()
-        if ret_str:
-            tokens.append(ret_str)
+    retrieval_tok = _format_retrieval_token(remaining.pop('retrieval', None))
+    if retrieval_tok:
+        tokens.append(retrieval_tok)
 
     if remaining:
         bad_key = next(iter(remaining))
@@ -499,6 +513,13 @@ class MacroBuilder:
         self.cmd = _CommandProxy(self)
         self.files = _CommandProxy(self)
 
+    @property
+    def lines(self) -> Tuple[str, ...]:
+        '''Snapshot of current macro body lines (without !START/!LOCDBOFF/!END).'''
+        if self._pending_close_depth is not None:
+            return (*self._lines, f'{self._indent_prefix(self._pending_close_depth)}!ENDIF')
+        return tuple(self._lines)
+
     def _indent_prefix(self, depth: Optional[int] = None) -> str:
         level = self._active_depth if depth is None else depth
         return ' ' * (self.indent * level)
@@ -568,8 +589,9 @@ class MacroBuilder:
             tokens.append(str(pos))
         if arguments is not None and arguments != 'optional' and str(arguments).strip():
             tokens.append(str(arguments).strip())
-        if retrieval is not None and retrieval != 'optional' and str(retrieval).strip():
-            tokens.append(str(retrieval).strip())
+        retrieval_tok = _format_retrieval_token(retrieval)
+        if retrieval_tok:
+            tokens.append(retrieval_tok)
 
         normalized_stdin: Optional[List[str]] = None
         if stdin_lines is not None:

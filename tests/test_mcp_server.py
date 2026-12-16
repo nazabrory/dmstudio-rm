@@ -306,6 +306,47 @@ class TestMcpServer(unittest.TestCase):
             self.assertTrue(
                 any(d["code"] == "MACRO_NAME_TOO_LONG" for d in res_long["lint_report"]["diagnostics"])
             )
+
+            # 7. Nested raw step with <Tab> / >256 chars inside if/elseif/else uses recursive
+            #    fallback without crashing with {"error": ...}
+            nested_bad_path = os.path.join(tmp_dir, "nested_bad.mac")
+            long_raw = "!ECHO " + ("X" * 260)
+            res_nested_bad = json.loads(
+                build_macro(
+                    macro_name="nest_bad",
+                    steps=[
+                        {"type": "let", "name": "FLAG", "value": 1},
+                        {
+                            "type": "if",
+                            "condition": "$FLAG# = 1",
+                            "then_steps": [
+                                {"type": "raw", "lines": ["\t!COPY &IN(t_collars),&OUT(t_out)"]},
+                            ],
+                            "elseif_branches": [
+                                {
+                                    "condition": "$FLAG# = 2",
+                                    "steps": [{"type": "comment", "text": "alt"}],
+                                }
+                            ],
+                            "else_steps": [
+                                {"type": "raw", "lines": [long_raw]},
+                            ],
+                        },
+                    ],
+                    output_path=nested_bad_path,
+                    strict_lint=True,
+                )
+            )
+            self.assertNotIn("error", res_nested_bad)
+            for key in ("macro_text", "saved", "output_path", "lint_report", "line_count", "next_steps"):
+                self.assertIn(key, res_nested_bad)
+            self.assertFalse(res_nested_bad["saved"])
+            self.assertFalse(os.path.exists(nested_bad_path))
+            self.assertIn("\t!COPY &IN(t_collars),&OUT(t_out)", res_nested_bad["macro_text"])
+            self.assertIn(long_raw, res_nested_bad["macro_text"])
+            diag_codes = {d["code"] for d in res_nested_bad["lint_report"]["diagnostics"]}
+            self.assertIn("TAB_CHARACTER", diag_codes)
+            self.assertIn("LINE_TOO_LONG", diag_codes)
         finally:
             if os.path.exists(tmp_dir):
                 shutil.rmtree(tmp_dir)

@@ -188,11 +188,16 @@ class TestMacroBuilderProxiesAndFormatting(unittest.TestCase):
             '!LOCDBOFF\n'
             '!LET $MODIN#=BM_MODEL\n'
             '!MGSORT &IN($MODIN#),&OUT(t_sorted),*KEY1(BHID),*KEY2(FROM),@ORDER=1\n'
-            '!COPY &IN(t_sorted),&OUT(t_zone1),ZONE=1\n'
+            '!COPY &IN(t_sorted),&OUT(t_zone1),{ZONE=1}\n'
             '!APPEND &IN1(t_zone1),&IN2(t_zone2),&OUT(t_all),@SEQUENCE=1\n'
             '!END\n'
         )
         self.assertEqual(m.render(), expected)
+
+        # Already-braced retrieval is not double-braced
+        m_braced = MacroBuilder('RETBR')
+        m_braced.cmd.copy(in_i='t_sorted', out_o='t_out', retrieval='{AU >= 0.3}')
+        self.assertIn('!COPY &IN(t_sorted),&OUT(t_out),{AU >= 0.3}\n', m_braced.render())
 
     def test_dual_mode_sequential_kwargs_and_typo_safety(self):
         from dmstudio import MacroBuilder
@@ -594,7 +599,7 @@ class TestMacroLibrary(unittest.TestCase):
             '!END\n'
             '\n'
             '!START STEP2, Filter ore\n'
-            '!COPY &IN(t_sorted),&OUT(ore_collars),AU>0.5\n'
+            '!COPY &IN(t_sorted),&OUT(ore_collars),{AU>0.5}\n'
             '!END\n'
         )
         self.assertEqual(lib.render(), expected)

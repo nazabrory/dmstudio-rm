@@ -55,8 +55,14 @@ from dmstudio.macro import (
 from dmstudio.notebook_builder import NotebookBuilder
 from dmstudio.notebook_runner import run_and_diagnose_notebook as _run_nb
 from dmstudio.output_capture import CommandLogCapture
+from dmstudio.skill import (
+    get_server_instructions,
+    install_skill as _install_skill,
+    read_reference_markdown,
+    read_skill_markdown,
+)
 
-mcp = FastMCP('dmstudio')
+mcp = FastMCP('dmstudio', instructions=get_server_instructions())
 
 
 # ---------------------------------------------------------------------------
@@ -724,47 +730,74 @@ def run_and_diagnose_macro(
 
 
 # ---------------------------------------------------------------------------
-# MCP Resource: agent-rules
+# MCP Resources: dmstudio skill & progressive-disclosure references
 # ---------------------------------------------------------------------------
 
 @mcp.resource(
+    uri="resource://dmstudio/skill",
+    name="Datamine Studio RM Agent Skill",
+    description="Canonical unified dmstudio Agent Skill (environment readiness gate, three-mode workflow routing, and lint-gated authoring).",
+    mime_type="text/markdown",
+)
+def get_skill() -> str:
+    '''Retrieve the canonical unified dmstudio SKILL.md document.'''
+    return read_skill_markdown()
+
+
+@mcp.resource(
+    uri="resource://dmstudio/references/{topic}",
+    name="Datamine Studio RM Skill Reference",
+    description="Progressive-disclosure reference docs by topic: mac-syntax, hybrid-handoff, com-notebooks, extra-syntax.",
+    mime_type="text/markdown",
+)
+def get_skill_reference(topic: str) -> str:
+    '''Retrieve a progressive-disclosure reference document for the active workflow branch.'''
+    return read_reference_markdown(topic)
+
+
+@mcp.resource(
     uri="resource://dmstudio/agent-rules",
-    name="Datamine Studio RM AI Agent Rules",
-    description="Guidelines, constraints, and standard workflows for AI agents scripting Datamine Studio RM via dmstudio."
+    name="Datamine Studio RM AI Agent Rules (Legacy Alias)",
+    description="Legacy alias for resource://dmstudio/skill returning the unified dmstudio Agent Skill.",
+    mime_type="text/markdown",
 )
 def get_agent_rules() -> str:
-    '''
-    Retrieve the Datamine Studio RM AI Agent Rules markdown document.
-    '''
-    package_dir = os.path.dirname(os.path.abspath(__file__))
-    rules_path = os.path.join(package_dir, 'agent_rules.md')
-    if not os.path.exists(rules_path):
-        return "# Error\nAgent rules file not found inside the package distribution."
-    
-    with open(rules_path, 'r', encoding='utf-8') as f:
-        return f.read()
+    '''Legacy alias for get_skill() returning the unified dmstudio SKILL.md document.'''
+    return read_skill_markdown()
 
 
 # ---------------------------------------------------------------------------
-# MCP Prompt: dmstudio-rules
+# MCP Prompts: dmstudio-workflow & legacy dmstudio-rules alias
 # ---------------------------------------------------------------------------
 
 @mcp.prompt(
-    name="dmstudio-rules",
-    title="Datamine Studio RM AI Rules",
-    description="Inject the critical guidelines and constraints for writing Datamine Studio RM COM scripts into the agent's context."
+    name="dmstudio-workflow",
+    title="Datamine Studio RM Workflow Skill",
+    description="Inject the unified macro-first dmstudio Agent Skill and progressive-disclosure reference map into context.",
 )
-def dmstudio_rules() -> list:
-    '''
-    Provide the agent rules and constraints as a developer message.
-    '''
-    content = get_agent_rules()
+def dmstudio_workflow() -> list:
+    '''Provide the canonical dmstudio Agent Skill as a prompt message.'''
+    content = read_skill_markdown()
     return [
         {
             "role": "user",
-            "content": "Please review and adhere to the following rules when working with the dmstudio library:\n\n{}".format(content)
+            "content": (
+                "Follow the unified dmstudio workflow skill below (load branch references via "
+                "resource://dmstudio/references/{topic} for mac-syntax, hybrid-handoff, "
+                f"com-notebooks, or extra-syntax only as needed):\n\n{content}"
+            ),
         }
     ]
+
+
+@mcp.prompt(
+    name="dmstudio-rules",
+    title="Datamine Studio RM AI Rules (Legacy Alias)",
+    description="Legacy alias for dmstudio-workflow injecting the unified dmstudio Agent Skill into context.",
+)
+def dmstudio_rules() -> list:
+    '''Legacy alias for dmstudio_workflow().'''
+    return dmstudio_workflow()
 
 
 # ---------------------------------------------------------------------------
@@ -822,9 +855,9 @@ def main():
     args = parser.parse_args()
 
     if args.install_skills:
-        from dmstudio.bootstrap import install_agent_skills
         try:
-            install_agent_skills()
+            res = _install_skill()
+            print(f"Installed dmstudio skill to: {res['skill_dir']}")
             sys.exit(0)
         except Exception as e:
             print("Error: {}".format(e))

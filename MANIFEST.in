@@ -1,3 +1,4 @@
-include README.md
 include LICENSE.txt
-#include tests/dmstudio_test.rmproj
+include README.md
+include pyproject.toml
+recursive-include .agents/skills/dmstudio *.md

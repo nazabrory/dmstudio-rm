@@ -429,6 +429,105 @@ class TestMcpServer(unittest.TestCase):
         for key in MacroRunResult(success=False, stage="lint").to_dict():
             self.assertIn(key, res_lint)
 
+    def test_mcp_skill_resources_prompts_instructions_and_legacy_aliases(self):
+        import asyncio
+        import shutil
+        from dmstudio.mcp_server import (
+            dmstudio_rules,
+            dmstudio_workflow,
+            get_agent_rules,
+            get_skill,
+            get_skill_reference,
+            mcp,
+        )
+        from dmstudio.skill import REFERENCE_TOPICS, read_reference_markdown, read_skill_markdown
+
+        # 0. Standalone agent_rules.md retired
+        self.assertFalse(
+            os.path.exists(os.path.join(_PROJECT_ROOT, "dmstudio", "agent_rules.md")),
+            "Standalone dmstudio/agent_rules.md should be retired",
+        )
+
+        # 1. Macro-first server instructions
+        self.assertIsInstance(mcp.instructions, str)
+        self.assertIn(".mac", mcp.instructions)
+        self.assertIn("build_macro", mcp.instructions)
+        self.assertIn("lint_macro", mcp.instructions)
+        self.assertIn("assess_workflow_mode", mcp.instructions)
+        self.assertIn("resource://dmstudio/skill", mcp.instructions)
+
+        # 2. Resources & template registration via FastMCP
+        async def _inspect():
+            resources = await mcp.list_resources()
+            templates = await mcp.list_resource_templates()
+            prompts = await mcp.list_prompts()
+            skill_res = await mcp.read_resource("resource://dmstudio/skill")
+            legacy_res = await mcp.read_resource("resource://dmstudio/agent-rules")
+            ref_res = {
+                topic: await mcp.read_resource(f"resource://dmstudio/references/{topic}")
+                for topic in REFERENCE_TOPICS
+            }
+            wf_prompt = await mcp.get_prompt("dmstudio-workflow")
+            legacy_prompt = await mcp.get_prompt("dmstudio-rules")
+            return resources, templates, prompts, skill_res, legacy_res, ref_res, wf_prompt, legacy_prompt
+
+        resources, templates, prompts, skill_res, legacy_res, ref_res, wf_prompt, legacy_prompt = asyncio.run(
+            _inspect()
+        )
+
+        resource_uris = {str(r.uri) for r in resources}
+        self.assertIn("resource://dmstudio/skill", resource_uris)
+        self.assertIn("resource://dmstudio/agent-rules", resource_uris)
+
+        template_uris = {str(t.uriTemplate) for t in templates}
+        self.assertIn("resource://dmstudio/references/{topic}", template_uris)
+
+        prompt_names = {p.name for p in prompts}
+        self.assertIn("dmstudio-workflow", prompt_names)
+        self.assertIn("dmstudio-rules", prompt_names)
+
+        expected_skill = read_skill_markdown()
+        self.assertEqual(skill_res[0].content, expected_skill)
+        self.assertEqual(legacy_res[0].content, expected_skill)
+        self.assertEqual(get_skill(), expected_skill)
+        self.assertEqual(get_agent_rules(), expected_skill)
+
+        for topic in REFERENCE_TOPICS:
+            expected_ref = read_reference_markdown(topic)
+            self.assertEqual(ref_res[topic][0].content, expected_ref)
+            self.assertEqual(get_skill_reference(topic), expected_ref)
+
+        with self.assertRaises(ValueError):
+            get_skill_reference("nonexistent-topic")
+
+        self.assertIn(expected_skill, wf_prompt.messages[0].content.text)
+        self.assertIn(expected_skill, legacy_prompt.messages[0].content.text)
+        self.assertIn(expected_skill, dmstudio_workflow()[0]["content"])
+        self.assertIn(expected_skill, dmstudio_rules()[0]["content"])
+
+        # 3. Legacy CLI --install-skills delegates to dmstudio.skill into cwd
+        tmp_dir = tempfile.mkdtemp()
+        try:
+            env = os.environ.copy()
+            env["PYTHONPATH"] = _PROJECT_ROOT
+            proc = subprocess.run(
+                [sys.executable, "-m", "dmstudio.mcp_server", "--install-skills"],
+                cwd=tmp_dir,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, f"STDERR:\n{proc.stderr}\nSTDOUT:\n{proc.stdout}")
+            self.assertTrue(os.path.isfile(os.path.join(tmp_dir, ".agents", "skills", "dmstudio", "SKILL.md")))
+            for topic in REFERENCE_TOPICS:
+                self.assertTrue(
+                    os.path.isfile(os.path.join(tmp_dir, ".agents", "skills", "dmstudio", "references", f"{topic}.md"))
+                )
+        finally:
+            if os.path.exists(tmp_dir):
+                shutil.rmtree(tmp_dir)
+
 
 if __name__ == "__main__":
     unittest.main()

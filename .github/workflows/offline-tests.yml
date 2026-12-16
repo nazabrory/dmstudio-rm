@@ -40,6 +40,7 @@ jobs:
           tests/test_macro_linter.py
           tests/test_macro_runner.py
           tests/test_mcp_server.py
+          tests/test_skill.py
           tests/test_output_capture.py
           tests/test_sequential_keys.py
           tests/test_sequential_params.py
@@ -77,6 +78,7 @@ jobs:
           tests/test_macro_linter.py
           tests/test_macro_runner.py
           tests/test_mcp_server.py
+          tests/test_skill.py
           tests/test_output_capture.py
           tests/test_scratch.py
           tests/test_sequential_keys.py

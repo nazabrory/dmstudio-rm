@@ -50,6 +50,7 @@ from dmstudio.macro import (
     macro_to_python as _macro_to_python,
     parse_macro as _parse_macro,
     parse_macro_file as _parse_macro_file,
+    run_and_diagnose_macro as _run_macro,
 )
 from dmstudio.notebook_builder import NotebookBuilder
 from dmstudio.notebook_runner import run_and_diagnose_notebook as _run_nb
@@ -674,6 +675,52 @@ def convert_macro(
         }, indent=2)
     except Exception as e:
         return json.dumps({'error': str(e)}, indent=2)
+
+
+# ---------------------------------------------------------------------------
+# Tool: run_and_diagnose_macro
+# ---------------------------------------------------------------------------
+
+@mcp.tool()
+def run_and_diagnose_macro(
+    file_path: str = '',
+    macro_text: str = '',
+    macro_name: str = '',
+    mode: str = 'both',
+    lint_first: bool = True,
+    timeout: int = 120,
+    sandbox_dir: str = '',
+) -> str:
+    '''
+    Lint, stage, and execute a classic Datamine (.mac) macro headlessly
+    out-of-process against the active Datamine Studio RM session.
+
+    Provide exactly one of `file_path` or `macro_text` (mutually exclusive).
+
+    Args:
+        file_path: Path to an existing .mac file on disk.
+        macro_text: Raw classic .mac source text.
+        macro_name: Target !START macro name inside a multi-macro library.
+        mode: Execution mode: 'both' (default: !NOXRUN then !XRUN), 'noxrun', or 'xrun'.
+        lint_first: Run offline MacroLinter gate before spawning COM (default True).
+        timeout: Maximum execution timeout in seconds (default 120).
+        sandbox_dir: Optional sandbox working directory (e.g. "tutorials/test_sandbox").
+
+    Returns:
+        JSON MacroRunResult with 'success', 'stage', 'macro_name', 'duration',
+        'lint_diagnostics', 'noxrun_log_delta', 'xrun_log_delta', 'dm_errors',
+        'dm_warnings', 'error_type', and 'summary'.
+    '''
+    res = _run_macro(
+        file_path=file_path if isinstance(file_path, str) and file_path.strip() else None,
+        macro_text=macro_text if isinstance(macro_text, str) and macro_text.strip() else None,
+        macro_name=macro_name if isinstance(macro_name, str) and macro_name.strip() else None,
+        mode=mode,
+        lint_first=lint_first,
+        timeout=timeout,
+        sandbox_dir=sandbox_dir if isinstance(sandbox_dir, str) and sandbox_dir.strip() else None,
+    )
+    return json.dumps(res.to_dict(), indent=2)
 
 
 # ---------------------------------------------------------------------------

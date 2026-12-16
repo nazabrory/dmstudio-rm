@@ -60,6 +60,7 @@ from dmstudio.macro.converter import (
     macro_to_python,
 )
 from dmstudio.macro.parser import MacroParser, parse_macro, parse_macro_file
+from dmstudio.macro.runner import MacroRunResult, run_and_diagnose_macro
 
 __all__ = [
     'HARD_LIVE_TRIGGERS',
@@ -82,6 +83,8 @@ __all__ = [
     'MacroParser',
     'parse_macro',
     'parse_macro_file',
+    'MacroRunResult',
+    'run_and_diagnose_macro',
     'MacroLinter',
     'LintReport',
     'LintDiagnostic',

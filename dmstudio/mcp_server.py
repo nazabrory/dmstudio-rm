@@ -35,7 +35,7 @@ try:
     from mcp.server.fastmcp import FastMCP
 except ImportError:
     raise ImportError(
-        'mcp package is required. Install with: pip install "mcp>=1.0.0"'
+        'mcp v1 package is required. Install with: pip install "mcp>=1.0.0,<2"'
     )
 
 from dmstudio import command_registry

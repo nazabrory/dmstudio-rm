@@ -1,0 +1,39 @@
+# Synthetic Pure .mac Tutorial: Drillhole Sort, Grade Classification & Stats
+# Target schemas: tutorials/test_sandbox t_collars (BHID) & t_assays (BHID, FROM, TO, AU, CU)
+# Zero Python runtime required -- run directly in Studio RM:
+#   !XRUN dh_prep, SYSFILE>01_pure_drillhole_prep.mac
+
+!START dh_prep Synthetic drillhole prep and AU grade classification
+!LOCDBOFF
+
+!LET $COL_IN#=t_collars
+!LET $ASY_IN#=t_assays
+!LET $HIGH_CUT#=1.0
+!LET $LOW_CUT#=0.3
+
+# 1. Sort collar and assay tables prior to downstream compositing or estimation
+!MGSORT &IN($COL_IN#),&OUT(t_col_srt),
+        *KEY1(BHID),@ORDER=1.0,@KEYSFRST=1.0
+
+!MGSORT &IN($ASY_IN#),&OUT(t_asy_srt),
+        *KEY1(BHID),*KEY2(FROM),@ORDER=1.0
+
+# 2. Compute sample length and classify AU grade bands with EXTRA
+!EXTRA  &IN(t_asy_srt),&OUT(t_asy_cls),@APPROX=0.0
+LEN_M;n = TO - FROM
+AU_CLS;a8 = "WASTE"
+IF (AU >= $HIGH_CUT# AND NOT ABSENT(AU))
+  AU_CLS = "HIGH"
+ELSEIF (AU >= $LOW_CUT# AND NOT ABSENT(AU))
+  AU_CLS = "LOW"
+ELSE
+  AU_CLS = "WASTE"
+END
+GO
+
+# 3. Summarize AU and CU statistics across classified samples
+!STATS  &IN(t_asy_cls),&OUT(t_asy_st),
+        *F1(AU),*F2(CU),@PRINT=0
+
+!ECHO dh_prep completed: wrote t_col_srt, t_asy_cls, and t_asy_st.
+!END

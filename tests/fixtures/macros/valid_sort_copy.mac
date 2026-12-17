@@ -1,0 +1,23 @@
+# Synthetic fixture: drillhole collar sorting, subset copy, and cleanup
+# Uses tutorial schemas (t_collars, t_assays) - zero proprietary identifiers.
+
+!START dh_prep Sort and copy synthetic drillhole collars
+!LOCDBOFF
+!LET $IN_COL#=t_collars
+!LET $IN_ASY#=t_assays
+!LET $CLEAN#=1
+
+!MGSORT &IN($IN_COL#),&OUT(t_col_srt),
+        *KEY1(BHID),@ORDER=1.0,@KEYSFRST=1.0
+
+!MGSORT &IN($IN_ASY#),&OUT(t_asy_srt),
+        *KEY1(BHID),*KEY2(FROM),@ORDER=1.0
+
+!COPY   &IN(t_asy_srt),&OUT(t_asy_au)
+
+!IF $CLEAN# = 1, THEN
+!DIR    &OUT(t_list),t_col_?
+!DELETE &IN(t_list)
+!ENDIF
+
+!END

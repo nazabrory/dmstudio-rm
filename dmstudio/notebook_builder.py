@@ -201,19 +201,31 @@ class NotebookBuilder:
             self.add_code(code_content)
         return self
 
-    def save(self):
-        '''
-        save
-        ----
+    @property
+    def cell_count(self):
+        '''Return the number of cells currently in the notebook.'''
+        return len(self._cells)
 
-        Write the notebook to disk as a valid Jupyter Notebook (nbformat v4).
+    def prepend_code_lines(self, cell_index, lines):
+        '''Prepend source lines before the existing content of a code cell.'''
+        cell = self._cells[cell_index]
+        if cell.get('cell_type') != 'code':
+            raise ValueError(f'Cell {cell_index} is not a code cell.')
+        prefix = '\n'.join(lines) if not isinstance(lines, str) else lines
+        existing = ''.join(cell.get('source', []))
+        combined = f'{prefix}\n{existing}' if existing else prefix
+        cell['source'] = _split_lines(combined)
+        return self
 
-        Returns:
-        --------
-        str
-            Absolute path to the written notebook file.
+    def to_dict(self):
         '''
-        notebook = {
+        to_dict
+        -------
+
+        Return the notebook as an nbformat v4 JSON-serializable dictionary
+        without writing to disk.
+        '''
+        return {
             'nbformat': self._NBFORMAT,
             'nbformat_minor': self._NBFORMAT_MINOR,
             'metadata': {
@@ -227,8 +239,22 @@ class NotebookBuilder:
                     'version': '3.9.0',
                 },
             },
-            'cells': self._cells,
+            'cells': list(self._cells),
         }
+
+    def save(self):
+        '''
+        save
+        ----
+
+        Write the notebook to disk as a valid Jupyter Notebook (nbformat v4).
+
+        Returns:
+        --------
+        str
+            Absolute path to the written notebook file.
+        '''
+        notebook = self.to_dict()
 
         abs_path = os.path.abspath(self.filename)
         with open(abs_path, 'w', encoding='utf-8') as fh:

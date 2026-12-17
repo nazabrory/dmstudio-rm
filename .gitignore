@@ -159,13 +159,20 @@ celerybeat-schedule
 # ---------------------------------------------------------------------------
 # AI Agent Workspaces
 # ---------------------------------------------------------------------------
-.agents/
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/dmstudio/
+
+# Generated wheel-bundling staging directory (never committed)
+dmstudio/_bundled_skill/
 
 # ---------------------------------------------------------------------------
 # dmstudio - Public Publishing Exceptions
 # ---------------------------------------------------------------------------
 # Exclude core package init from being ignored
 !/dmstudio/__init__.py
+!/dmstudio/**/__init__.py
 
 # Allow committing tutorial/case-study files
 !/tutorials/**/*.rmproj

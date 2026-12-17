@@ -40,7 +40,7 @@ class TestMacroBuilderCore(unittest.TestCase):
         rendered = m.render()
 
         expected = (
-            '!START TOPO_CUT, Cut block model\n'
+            '!START TOPO_CUT Cut block model\n'
             '!LOCDBOFF\n'
             '# Header comment\n'
             '!END\n'
@@ -593,12 +593,12 @@ class TestMacroLibrary(unittest.TestCase):
 
         expected = (
             '# Synthetic Pit Pipeline Library\n'
-            '!START STEP1, Sort collars\n'
+            '!START STEP1 Sort collars\n'
             '!LOCDBOFF\n'
             '!MGSORT &IN(_vb_collars),&OUT(t_sorted),*KEY1(BHID)\n'
             '!END\n'
             '\n'
-            '!START STEP2, Filter ore\n'
+            '!START STEP2 Filter ore\n'
             '!COPY &IN(t_sorted),&OUT(ore_collars),{AU>0.5}\n'
             '!END\n'
         )
@@ -674,7 +674,7 @@ class TestMacroLibrary(unittest.TestCase):
             m.cmd.delete(in_i='t_cut_')
 
         expected = (
-            '!START TOPO_CUT, Block model topo cut\n'
+            '!START TOPO_CUT Block model topo cut\n'
             '!LOCDBOFF\n'
             '# SYNTHETIC TOPOGRAPHY CUT & TOPSOIL FLAGGING\n'
             '!LET $MODIN#=BM_MODEL\n'

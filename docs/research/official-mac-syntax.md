@@ -17,7 +17,7 @@ A classic Datamine `.mac` file is a plain-text (ASCII/Windows-1252) **macro libr
 ### Top-Level Structure
 
 ```datamine
-!START MYMAC, Optional macro description
+!START MYMAC Optional macro description
 !REM Optional full-line comment
 !LOCDBOFF
 !PROCESS &IN(infile), &OUT(outfile), *FIELD(fname), @PARAM=1
@@ -28,11 +28,11 @@ A classic Datamine `.mac` file is a plain-text (ASCII/Windows-1252) **macro libr
 
 | Element | Official Rule | Primary Source |
 |---------|---------------|----------------|
-| Opening directive | `!START <macroname>[, <description>]` **must be the first command** in each macro or menu. | `start-d.htm` |
+| Opening directive | `!START <macroname> [<description>]` **must be the first command** in each macro or menu. Use whitespace (not an attached comma `,`) after `<macroname>` so Studio RM `OPNSTK` does not include `,` in the name. | `start-d.htm` |
 | Closing directive | `!END` terminates the macro or menu within the library. | `end-d.htm` |
 | Multiple macros per `.mac` file | Supported. Multiple `!START <name> ... !END` blocks may reside in a single `.mac` library file (e.g., appended by successive `!MACST` / `!MACEND` recording sessions). Each `<macroname>` must be unique within the library. Note: `!LOADCF` only loads the **first** macro in a file. | `start-d.htm`, `macst-d.htm`, `noxrun-d.htm`, `loadcf-d.htm` |
 | Macro name (`<macroname>`) | Up to **8 characters**; **case-sensitive** (`MyMacro` != `MYMACRO`); cannot start with `@`, `&`, `*`, or `!`; cannot contain embedded spaces or `=`, `>`, `<`, `'`, `,`. Exceeding 8 chars causes `ERR 72: MACRO NAME NOT FOUND`. | `start-d.htm`, `docs.dataminesoftware.com` (Macro Restrictions) |
-| Macro name + description | Optional description follows `<macroname>` separated by one or more commas (or whitespace in older examples); combined length max **256 characters**. Displayed when `!RUN`/`!XRUN` prompts the user to pick from a multi-macro library. | `start-d.htm`, `docs.dataminesoftware.com` (Macro Restrictions) |
+| Macro name + description | Optional description follows `<macroname>` separated by whitespace (never attach `,` directly to `<macroname>`); combined length max **256 characters**. Displayed when `!RUN`/`!XRUN` prompts the user to pick from a multi-macro library. | `start-d.htm`, `docs.dataminesoftware.com` (Macro Restrictions) |
 | Macro file path/name | Max **256 characters** total (within or outside the project directory). However, `SYSFILE>` prompts in `!XRUN`, `!NOXRUN`, `!SYSFILE`, `!STKPAR`, `!STKSAV`, `!VARLOAD`, `!VARSAVE`, and `!LOADCF` truncate or cap paths at **56 characters**. | `sysfile-d.htm`, `stkpar-d.htm`, `varload-d.htm`, `loadcf-d.htm`, `docs.dataminesoftware.com` (Macro Restrictions) |
 | Indentation | **Do not use `<Tab>` characters**; use spaces only for indentation. | `docs.dataminesoftware.com` (Macro Restrictions) |
 | Comments | `!REM <text>` (full-line comment, anywhere in macro) and `# <text>` (inline or full-line remark; stripped alongside `!REM` by `!LOADCF`). | `rem-d.htm`, `loadcf-d.htm`, `include-d.htm` |

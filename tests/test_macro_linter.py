@@ -90,7 +90,7 @@ class TestMacroLinterCoreAndFixtures(unittest.TestCase):
 
         # Inline clean macro produces 0 errors, 0 warnings, 0 infos
         clean_text = (
-            '!START clean_dh, Sort and copy collars\n'
+            '!START clean_dh Sort and copy collars\n'
             '!LOCDBOFF\n'
             '!LET $IN#=t_collars\n'
             '!MGSORT &IN($IN#),&OUT(t_sorted),*KEY1(BHID),@ORDER=1.0\n'
@@ -110,7 +110,7 @@ class TestMacroLinterErrorRules(unittest.TestCase):
 
         long_comment = '# ' + ('A' * 260)
         text = (
-            '!START too_long_name, Invalid macro name over 8 chars\n'
+            '!START too_long_name Invalid macro name over 8 chars\n'
             '\t!COPY &IN(t_collars),&OUT(t_out)\n'
             f'{long_comment}\n'
             '!END\n'
@@ -124,6 +124,12 @@ class TestMacroLinterErrorRules(unittest.TestCase):
 
         bad_char_report = lint_macro('!START @bad\n!END\n')
         self.assertTrue(any(d.code == 'INVALID_MACRO_NAME' and d.severity == 'error' for d in bad_char_report.errors))
+
+        comma_report = lint_macro('!START bad_mac, Attached comma\n!END\n')
+        self.assertTrue(
+            any(d.code == 'INVALID_MACRO_NAME' and d.severity == 'error' and 'comma' in d.message.lower()
+                for d in comma_report.errors)
+        )
 
     def test_unmatched_start_end_and_if_endif_errors(self):
         from dmstudio.macro import lint_macro

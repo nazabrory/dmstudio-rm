@@ -53,7 +53,7 @@ class TestMacroConverterSlice1(unittest.TestCase):
             self.assertIn(name, dmstudio.__all__)
 
         mac = (
-            "!START dh_prep, Sort and copy\n"
+            "!START dh_prep Sort and copy\n"
             "!LET $IN_COL#=t_collars\n"
             "!LET $PREF#=t_dh\n"
             "!LET $CNT#={INT(1+2)}\n"
@@ -292,7 +292,7 @@ class TestMacroConverterSlice4(unittest.TestCase):
         from dmstudio.macro import macro_to_notebook, parse_macro
 
         mac = (
-            "!START dh_nb, Drillhole notebook\n"
+            "!START dh_nb Drillhole notebook\n"
             "# Step 1: Configure input table names\n"
             "# Using standard sandbox tables\n"
             "!LET $IN_COL#=t_collars\n"
@@ -356,7 +356,7 @@ class TestMacroConverterSlice4(unittest.TestCase):
         from dmstudio.macro import MacroConversionError, macro_to_notebook
 
         mac = (
-            "!START main_nb, Primary routine\n"
+            "!START main_nb Primary routine\n"
             "!RUN sub_nb\n"
             "!XRUN ext_file.mac,ext_mac\n"
             "!SCREEN\n"
@@ -366,7 +366,7 @@ class TestMacroConverterSlice4(unittest.TestCase):
             "!GOTO DONE\n"
             "!DONE:\n"
             "!END\n\n"
-            "!START sub_nb, Helper section\n"
+            "!START sub_nb Helper section\n"
             "!COPY &IN(t_a),&OUT(t_b)\n"
             "!END\n"
         )

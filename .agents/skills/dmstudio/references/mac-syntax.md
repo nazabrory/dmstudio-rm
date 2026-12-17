@@ -4,7 +4,7 @@ Consult this reference whenever authoring, editing, or debugging classic Datamin
 
 ## Hard Studio RM Limits (Linter Errors)
 
-- **Envelope**: Every macro block begins with `!START <macroname>` and ends with `!END`.
+- **Envelope**: Every macro block begins with `!START <macroname> [<description>]` (whitespace-separated; never attach a comma directly to `<macroname>`) and ends with `!END`.
 - **Macro name**: ≤8 alphanumeric characters (`!START CUT_EVAL` is valid; `!START CUT_EVALUATION` fails).
 - **Line length**: Strictly ≤256 characters per physical line (target ~100–120 chars).
 - **Whitespace**: Spaces only — **no `<Tab>` characters** anywhere in the file.

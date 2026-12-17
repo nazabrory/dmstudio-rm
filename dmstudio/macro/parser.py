@@ -81,13 +81,14 @@ def _split_start_header(rest: str) -> Tuple[str, str]:
     stripped = rest.strip()
     if not stripped:
         return '', ''
-    if ',' in stripped:
-        name, desc = stripped.split(',', 1)
-        return name.strip(), desc.lstrip(' ,').strip()
     parts = stripped.split(None, 1)
-    if len(parts) == 1:
-        return parts[0], ''
-    return parts[0], parts[1].strip()
+    raw_name = parts[0]
+    tail = parts[1].strip() if len(parts) > 1 else ''
+    if ',' in raw_name:
+        name, extra_desc = raw_name.split(',', 1)
+        desc = (extra_desc + (' ' + tail if tail else '')).lstrip(' ,').strip()
+        return name.strip(), desc
+    return raw_name, tail.lstrip(' ,').strip()
 
 
 def _strip_inline_comment(text: str) -> Tuple[str, Optional[str]]:

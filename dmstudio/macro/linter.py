@@ -70,6 +70,7 @@ _GOSUB_RE = re.compile(r'^!GOSUB\s+([A-Za-z0-9_$-]+)\b', re.IGNORECASE)
 _VAR_REF_RE = re.compile(r'\$([A-Za-z0-9_]+)#')
 _SCREEN_VAR_RE = re.compile(r'var:\s*(\$[A-Za-z0-9_]+#)', re.IGNORECASE)
 _SYSFILE_PROMPT_RE = re.compile(r'SYSFILE>\s*([^\s,]+)', re.IGNORECASE)
+_START_ATTACHED_COMMA_RE = re.compile(r'^\s*!START\s+([^\s,]+),', re.IGNORECASE)
 _SYSFILE_DIRECTIVE_RE = re.compile(r'^!SYSFILE\s+(\$[A-Za-z0-9_]+#?)\s*=\s*([^\s,]+)', re.IGNORECASE)
 _SYSPATH_DIRECTIVE_RE = re.compile(r'^!(VARLOAD|VARSAVE|STKPAR|STKSAV)\s+([^\s,]+)', re.IGNORECASE)
 
@@ -310,6 +311,19 @@ class MacroLinter:
                     line=block.line_start,
                     message=f"Macro name '{name}' contains illegal prefix or separator characters.",
                     hint="Use 1-8 alphanumeric/underscore characters without leading @, &, *, ! or spaces/=><',.",
+                )
+            )
+        if block.start_raw_line and _START_ATTACHED_COMMA_RE.match(block.start_raw_line):
+            diags.append(
+                LintDiagnostic(
+                    code='INVALID_MACRO_NAME',
+                    severity='error',
+                    line=block.line_start,
+                    message=(
+                        f"Macro name '{name}' has an attached comma in !START; Studio RM treats "
+                        f"'{name},' as part of the macro name (ERR 72)."
+                    ),
+                    hint=f"Separate the macro name and description with whitespace: '!START {name} <description>'.",
                 )
             )
 

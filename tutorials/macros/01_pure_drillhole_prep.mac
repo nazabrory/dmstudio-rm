@@ -3,7 +3,7 @@
 # Zero Python runtime required -- run directly in Studio RM:
 #   !XRUN dh_prep, SYSFILE>01_pure_drillhole_prep.mac
 
-!START dh_prep, Synthetic drillhole prep and AU grade classification
+!START dh_prep Synthetic drillhole prep and AU grade classification
 !LOCDBOFF
 
 !LET $COL_IN#=t_collars

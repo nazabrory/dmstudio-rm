@@ -1093,7 +1093,7 @@ class MacroBuilder:
             raise ValueError('Unclosed conditional block (!IF/!ELSEIF/!ELSE) detected during render().')
         self._flush_pending_endif()
         name = _validate_macro_name(self.name)
-        header = f'!START {name}, {self.description}' if self.description else f'!START {name}'
+        header = f'!START {name} {self.description}' if self.description else f'!START {name}'
         out_lines: List[str] = [header]
         if self.locdboff:
             out_lines.append('!LOCDBOFF')

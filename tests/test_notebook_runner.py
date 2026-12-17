@@ -157,9 +157,25 @@ with open(r'{custom_log}', 'a', encoding='utf-8') as f:
 
         # Scenario 3: attach_only=False falls back to Dispatch
         with patch('win32com.client.GetActiveObject', side_effect=Exception('ROT lookup failed')):
-            with patch('win32com.client.Dispatch', return_value='mock_com_obj') as mock_dispatch:
-                res = initialize.studio('StudioRM', attach_only=False)
-                mock_dispatch.assert_called_once_with('Datamine.StudioRM.Application')
+            with patch('psutil.process_iter', return_value=[]):
+                with patch('win32com.client.Dispatch', return_value='mock_com_obj') as mock_dispatch:
+                    res = initialize.studio('StudioRM', attach_only=False)
+                    mock_dispatch.assert_called_once_with('Datamine.StudioRM.Application')
+
+        # Scenario 4: attach_only=True attaches via embedded Studio window when ROT fails
+        mock_real_proc = MagicMock()
+        mock_real_proc.info = {'name': 'studiorm.exe'}
+        mock_real_proc.pid = 4242
+        mock_app = MagicMock()
+        mock_app.IsDmApplication = True
+        with patch('win32com.client.GetActiveObject', side_effect=Exception('ROT lookup failed')):
+            with patch('psutil.process_iter', return_value=[mock_real_proc]):
+                with patch.object(initialize, '_attach_via_window', return_value=mock_app) as mock_win:
+                    with patch('win32com.client.Dispatch') as mock_dispatch:
+                        res = initialize.studio('StudioRM', attach_only=True)
+                        mock_win.assert_called_once_with({4242})
+                        mock_dispatch.assert_not_called()
+                        self.assertIs(res._obj, mock_app)
 
 
     def test_extra_auto_appends_go(self):

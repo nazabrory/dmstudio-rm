@@ -34,7 +34,7 @@ class TestMacroParserSlice1(unittest.TestCase):
             "Synthetic changelog note before macro\n"
             "# Header comment\n"
             "\n"
-            "!START prep_dh, Prepare drillholes\n"
+            "!START prep_dh Prepare drillholes\n"
             "# Inside comment\n"
             "!REM Legacy remark\n"
             "#|!REM Recorder remark\n"

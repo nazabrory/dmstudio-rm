@@ -1,4 +1,4 @@
-!START mod_eval, Synthetic block prototype, inpfil, extra, and CSV export
+!START mod_eval Synthetic block prototype, inpfil, extra, and CSV export
 !LOCDBOFF
 
 !PROTOM &OUT(t_proto),@ROTMOD=0

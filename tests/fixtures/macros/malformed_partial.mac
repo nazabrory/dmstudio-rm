@@ -1,7 +1,7 @@
 !END
 !COPY &IN(t_collars),&OUT(t_outside)
 
-!START broken_m, Malformed synthetic fixture for graceful degradation
+!START broken_m Malformed synthetic fixture for graceful degradation
 !ENDIF
 !IF $FLAG#=1
 !EXTRA &IN(t_assays),&OUT(t_bad_out)

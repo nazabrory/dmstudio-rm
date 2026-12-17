@@ -2,6 +2,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from unittest.mock import patch
 
@@ -251,7 +252,17 @@ class TestMacroRunner(unittest.TestCase):
                         lf.write("15/12/2026 10:00:01 : >>> WARNING: MINOR NOTICE <<<\n")
                         lf.write("15/12/2026 10:00:02 : >>> COPY     Complete <<<\n")
 
-        with patch("dmstudio.initialize.studio", return_value=FakeScript()):
+        import dmstudio
+
+        def _patch_fake_init(fake_app):
+            fake_init = types.ModuleType("dmstudio.initialize")
+            fake_init.studio = lambda *args, **kwargs: fake_app
+            return patch.dict(sys.modules, {"dmstudio.initialize": fake_init}), patch.dict(
+                dmstudio.__dict__, {"initialize": fake_init}
+            )
+
+        p_sys, p_pkg = _patch_fake_init(FakeScript())
+        with p_sys, p_pkg:
             res_ok = _execute_macro_worker(
                 staged_name="dm_test1234.mac",
                 macro_name="demo",
@@ -280,7 +291,8 @@ class TestMacroRunner(unittest.TestCase):
                     lf.write("15/12/2026 10:01:00 : >>>  MACRO NAME NOT FOUND <<<\n")
                     lf.write("15/12/2026 10:01:00 : >>>  ERR 72 <<< ( 0) IN RUN\n")
 
-        with patch("dmstudio.initialize.studio", return_value=FakeFailNoxrun()):
+        p_sys, p_pkg = _patch_fake_init(FakeFailNoxrun())
+        with p_sys, p_pkg:
             res_nox_fail = _execute_macro_worker(
                 staged_name="dm_test1234.mac",
                 macro_name="demo",
@@ -308,7 +320,8 @@ class TestMacroRunner(unittest.TestCase):
                         lf.write("15/12/2026 10:02:01 : >>>  ERR 75 <<< ( 3) IN MACGET\n")
                         lf.write("15/12/2026 10:02:01 : MACRO ABORTED\n")
 
-        with patch("dmstudio.initialize.studio", return_value=FakeFailXrun()):
+        p_sys, p_pkg = _patch_fake_init(FakeFailXrun())
+        with p_sys, p_pkg:
             res_x_fail = _execute_macro_worker(
                 staged_name="dm_test1234.mac",
                 macro_name="demo",
